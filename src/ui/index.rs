@@ -9,8 +9,10 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::App;
 use crate::db::Entry;
+use crate::groups::GroupInfo;
 use crate::theme::Theme;
 use crate::util::wrap_help_items;
+use keepass::db::GroupId;
 
 pub(crate) const SEARCH_HEIGHT: u16 = 2;
 
@@ -18,11 +20,36 @@ pub(crate) fn header_height(slim_mode: bool) -> u16 {
 	u16::from(!slim_mode)
 }
 
-fn help_items(slim_mode: bool) -> &'static [&'static str] {
-	if slim_mode {
-		&["[^f]", "[Enter]", "[Esc]", "[^n]", "[^d]", "[^c]"]
+fn help_items(slim_mode: bool, esc: &str) -> &'static [&'static str] {
+	match (slim_mode, esc) {
+		(true, _) => &["[^f]", "[Enter]", "[Esc]", "[^n]", "[^d]", "[^c]"],
+		(false, "Clear") => &["[^f] Filter", "[Enter] View", "[Esc] Clear", "[^n] New", "[^d] Delete", "[^c] Config"],
+		(false, "Up") => &["[^f] Filter", "[Enter] View", "[Esc] Up", "[^n] New", "[^d] Delete", "[^c] Config"],
+		(false, _) => &["[^f] Filter", "[Enter] View", "[Esc] Quit", "[^n] New", "[^d] Delete", "[^c] Config"],
+	}
+}
+
+/// What Esc does on the Index (see `input::index`).
+fn esc_action(app: &App) -> &'static str {
+	if !app.groups.is_empty() && !app.query.is_empty() {
+		"Clear"
+	} else if app.group.is_some() {
+		"Up"
 	} else {
-		&["[^f] Filter", "[Enter] View", "[Esc] Quit", "[^n] New", "[^d] Delete", "[^c] Config"]
+		"Quit"
+	}
+}
+
+/// What a group holds, like "2 groups, 5 entries".
+fn group_contents(groups: &[GroupInfo], entries: &[Entry], id: GroupId) -> String {
+	let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+	let groups = groups.iter().filter(|group| group.parent == Some(id)).count();
+	let entries = entries.iter().filter(|entry| entry.group == Some(id)).count();
+	match (groups, entries) {
+		(0, 0) => "empty".to_string(),
+		(0, entries) => count(entries, "entry", "entries"),
+		(groups, 0) => count(groups, "group", "groups"),
+		(groups, entries) => format!("{}, {}", count(groups, "group", "groups"), count(entries, "entry", "entries")),
 	}
 }
 
@@ -41,7 +68,7 @@ fn slim_row<'a>(entry: &'a Entry, theme: &Theme) -> Line<'a> {
 pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	let full_area = frame.area();
 	let help_width = full_area.width;
-	let help_lines = wrap_help_items(help_items(app.slim_mode), help_width);
+	let help_lines = wrap_help_items(help_items(app.slim_mode, esc_action(app)), help_width);
 	let help_height = help_lines.len() as u16;
 	let vertical = Layout::default()
 		.direction(Direction::Vertical)
@@ -60,8 +87,12 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	let visible_rows = usize::from(index_area.height.saturating_sub(header_height(app.slim_mode)));
 	app.index_page_size = visible_rows.max(1);
 
-	// Keep the app's selection and scroll offset relative to the full filtered list.
-	let count = app.filtered.len();
+	// Search results come from all groups, so they show their group instead of the date.
+	let show_groups = !app.groups.is_empty() && !app.query.is_empty();
+	let group_style = Style::new().fg(app.theme.accent).bold();
+
+	// Keep the app's selection and scroll offset relative to the combined list (groups, then entries).
+	let count = app.group_rows.len() + app.filtered.len();
 	let selected = app.index_state.selected().filter(|&row| row < count);
 	let mut offset = app.index_state.offset().min(count.saturating_sub(visible_rows.max(1)));
 	if visible_rows > 0
@@ -71,12 +102,32 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	}
 	*app.index_state.offset_mut() = offset;
 	let end = offset.saturating_add(visible_rows).min(count);
-	let rows = app.filtered[offset..end].iter().map(|&i| {
-		let entry = &app.entries[i];
-		if app.slim_mode {
-			Row::new([Cell::from(slim_row(entry, &app.theme))])
+
+	let groups = &app.groups;
+	let entries = &app.entries;
+	let group_len = app.group_rows.len();
+	let rows = (offset..end).map(|row| {
+		if row < group_len {
+			let group = &groups[app.group_rows[row]];
+			let name = Span::styled(format!("{}/", group.name), group_style);
+			if app.slim_mode {
+				Row::new([Cell::from(name)])
+			} else {
+				Row::new([Cell::from(name), Cell::from(group_contents(groups, entries, group.id)), Cell::from("")])
+			}
 		} else {
-			Row::new([Cell::from(entry.name.as_str()), Cell::from(masked_user(entry, &app.theme)), Cell::from(entry.date_last_modify.as_str())])
+			let entry = &entries[app.filtered[row - group_len]];
+			if app.slim_mode {
+				Row::new([Cell::from(slim_row(entry, &app.theme))])
+			} else if show_groups {
+				Row::new([
+					Cell::from(entry.name.as_str()),
+					Cell::from(masked_user(entry, &app.theme)),
+					Cell::from(crate::groups::path(groups, entry.group)),
+				])
+			} else {
+				Row::new([Cell::from(entry.name.as_str()), Cell::from(masked_user(entry, &app.theme)), Cell::from(entry.date_last_modify.as_str())])
+			}
 		}
 	});
 
@@ -90,14 +141,22 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 		.style(Style::new().fg(app.theme.text))
 		.row_highlight_style(Style::new().fg(app.theme.selection_fg).bg(app.theme.selection_bg).bold());
 	if !app.slim_mode {
-		table_index = table_index.header(Row::new(["Name", "User", "Modified"]).style(Style::new().bold().fg(app.theme.header)));
+		let last = if show_groups { "Group" } else { "Modified" };
+		table_index = table_index.header(Row::new(["Name", "User", last]).style(Style::new().bold().fg(app.theme.header)));
 	}
 	let mut visible_state = TableState::default().with_selected(selected.filter(|&row| (offset..end).contains(&row)).map(|row| row - offset));
 	frame.render_stateful_widget(table_index, index_area, &mut visible_state);
 
 	let query_area = vertical[0];
-	let title = if app.search_notes { "Index [Name/User/Notes] " } else { "Index [Name/User] " };
-	let section = super::section(title, &app.theme, 0).padding(Padding::ZERO);
+	let fields = if app.search_notes { "[Name/User/Notes]" } else { "[Name/User]" };
+	let title = if app.groups.is_empty() {
+		format!("Index {fields} ")
+	} else if app.query.is_empty() {
+		format!("Index {} {fields} ", app.group_path(app.group))
+	} else {
+		format!("Index {fields} in all groups ")
+	};
+	let section = super::section(&title, &app.theme, 0).padding(Padding::ZERO);
 	let field = section.inner(query_area);
 	app.max_len = usize::from(field.width).min(crate::input::SECRET_CAP);
 	let input_text = app.query.clone();
