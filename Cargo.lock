@@ -1062,9 +1062,9 @@ dependencies = [
 
 [[package]]
 name = "kplib"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5b91f207e76c3d5704a1237f2b700749892d5b69e58e3effee415f73ac65257"
+checksum = "7b5289b6f39c4c6b850aa80eda121c7522e950d110317a4a8aaa3f524c90d4ac"
 dependencies = [
  "aes",
  "argon2",
@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "kptui"
-version = "0.45.5"
+version = "0.45.6"
 dependencies = [
  "anyhow",
  "cairo-sys-rs",
@@ -2831,9 +2831,9 @@ checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
 name = "xcursor"
-version = "0.3.11"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
+checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xkbcommon"
