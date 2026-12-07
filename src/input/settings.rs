@@ -1168,13 +1168,7 @@ mod recovery_tests {
 		let original = "database = 1\nkeyfile = 2\nkdf_iterations = -3\nkdf_memory = \"bad\"\nauto_exit = -1\ntheme = 7\n";
 		std::fs::write(&path, original).unwrap();
 		let mut app = crate::app::try_start(false, Zeroizing::new(String::new())).unwrap();
-		for (row, value) in [
-			(DATABASE_ROW, "/keep/vault.kdbx"),
-			(KEYFILE_ROW, ""),
-			(ITERATIONS_ROW, "5"),
-			(MEMORY_ROW, "1"),
-			(AUTO_EXIT_ROW, "0"),
-		] {
+		for (row, value) in [(DATABASE_ROW, "/keep/vault.kdbx"), (KEYFILE_ROW, ""), (ITERATIONS_ROW, "5"), (MEMORY_ROW, "1"), (AUTO_EXIT_ROW, "0")] {
 			app.settings_state.select(Some(row));
 			handle_settings_input(&mut app, KeyEvent::from(KeyCode::Enter));
 			app.field_editor = Some(FieldEditor::with_text(value));
