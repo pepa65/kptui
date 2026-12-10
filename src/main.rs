@@ -2,6 +2,8 @@ mod app;
 mod config;
 mod db;
 mod export;
+mod groups;
+mod groups_page;
 #[cfg(all(feature = "gui", target_os = "linux", target_env = "gnu"))]
 mod gui;
 mod import;

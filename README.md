@@ -32,6 +32,11 @@
 * **Configurable KDF memory**: The default for new databases is `256 MiB` (requiring RAM usage for most CPUs).
 * **Filtered search**: Start typing on the index screen to filter entries on Name & User,
   or on Name/User/Notes (toggled by `Ctrl-f`).
+* **Groups**: The Index starts at `/` and lists entries recursively in the selected group.
+  - `Ctrl-g` opens Groups. Use Enter to select, `Ctrl-n` to add a group, `Ctrl-r` to rename, or `Ctrl-d` to delete.
+  - The Group field below Name opens a picker with Select and Add. New entries start in the current Index group.
+  - Deletion defaults to permanent. Use `r` in the confirmation to switch to the Recycle Bin and save that preference with the deletion.
+  - Select the Recycle Bin in Groups to browse its contents. Deleting the bin permanently empties it.
 * **Hidden passwords**: In an entry, the password shows as dots until `Ctrl-r` shows it, and `Ctrl-r` hides it again.
   This works while editing the password too, and it's hidden again whenever an entry gets opened or closed.
 * **TOTP codes**: Generates live 2FA codes (current and next, with countdown)

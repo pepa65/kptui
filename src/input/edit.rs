@@ -8,13 +8,14 @@ use crate::input::command::preview_entry;
 use crate::input::fieldedit::{EditAction, FieldEditor};
 use std::time::Instant;
 
-const FIELD_COUNT: usize = 6;
+const FIELD_COUNT: usize = 7;
+const GROUP_INDEX: usize = 1;
 const NAME_INDEX: usize = 0;
-const USER_INDEX: usize = 1;
-const PASSWORD_INDEX: usize = 2;
-const URL_INDEX: usize = 3;
-const TOTP_INDEX: usize = 4;
-const NOTES_INDEX: usize = 5;
+const USER_INDEX: usize = 2;
+const PASSWORD_INDEX: usize = 3;
+const URL_INDEX: usize = 4;
+const TOTP_INDEX: usize = 5;
+const NOTES_INDEX: usize = 6;
 
 fn is_reveal_key(key: &KeyEvent) -> bool {
 	matches!(key.code, KeyCode::Char('r' | 'R')) && key.modifiers.contains(KeyModifiers::CONTROL)
@@ -104,6 +105,10 @@ fn start_editing_field(app: &mut App) {
 	};
 
 	match selected {
+		GROUP_INDEX => {
+			crate::groups_page::open(app, true);
+			return;
+		}
 		NAME_INDEX => {
 			app.field_editor = Some(FieldEditor::with_text(&entry.name));
 		}
@@ -219,6 +224,7 @@ fn has_unsaved_changes(app: &App) -> bool {
 		|| entry.url != original.url
 		|| entry.totp != original.totp
 		|| entry.notes != original.notes
+		|| entry.group != original.group
 }
 
 fn handle_exit_confirmation(app: &mut App, key: KeyCode) {
@@ -262,28 +268,6 @@ fn reset_edit_state(app: &mut App) {
 	app.show_password = false;
 }
 
-fn save_edit(app: &mut App) -> Option<usize> {
-	let entry = app.edit_entry.take()?;
-	let saved_idx = match app.edit_target {
-		Some(idx) => {
-			if let Some(slot) = app.entries.get_mut(idx) {
-				*slot = entry;
-			}
-			Some(idx)
-		}
-		None => {
-			if entry.name.trim().is_empty() {
-				None
-			} else {
-				app.entries.push(entry);
-				Some(app.entries.len() - 1)
-			}
-		}
-	};
-	app.refresh_filter();
-	saved_idx
-}
-
 pub(crate) fn process_pending_save(app: &mut App) {
 	let Some(version) = app.pending_save.take() else {
 		return;
@@ -295,35 +279,47 @@ pub(crate) fn process_pending_save(app: &mut App) {
 	}
 
 	let close_after_save = app.confirm_exit;
-	let saved_idx = save_edit(app);
-	persist_entry(app, saved_idx, version);
+	let (Some(db), Some(key), Some(path)) = (app.kdbx.as_mut(), app.db_key.as_ref(), app.config.default_database.as_ref()) else {
+		app.status = Some("Not saved: database is locked".to_string());
+		app.confirm_exit = false;
+		return;
+	};
+
+	let mut candidate = db.clone();
+	let mut entry = app
+		.edit_entry
+		.clone()
+		.filter(|entry| app.edit_target.map_or_else(|| !entry.name.trim().is_empty(), |i| i < app.entries.len()));
+	let entries = entry.as_mut().map_or(&mut [][..], std::slice::from_mut);
+	let message = format!("Saved as {version}");
+	if let Err(error) = save_database_as(path, key, &mut candidate, entries, version) {
+		app.confirm_exit = false;
+		app.status = Some(format!("Failed to save: {error:#}"));
+		return;
+	}
+	*db = candidate;
+	let saved_idx = entry.map(|entry| {
+		if let Some(index) = app.edit_target
+			&& let Some(slot) = app.entries.get_mut(index)
+		{
+			*slot = entry;
+			index
+		} else {
+			app.entries.push(entry);
+			app.entries.len() - 1
+		}
+	});
+	app.refresh_filter();
 	reset_edit_state(app);
 	if let Some(saved_idx) = saved_idx
-		&& let Some(filtered_pos) = app.filtered.iter().position(|&idx| idx == saved_idx)
+		&& let Some(row) = app.row_of_entry(saved_idx)
 	{
-		app.index_state.select(Some(filtered_pos));
+		app.index_state.select(Some(row));
 		if !close_after_save {
 			preview_entry(app);
 		}
 	}
-}
-
-fn persist_entry(app: &mut App, idx: Option<usize>, version: DatabaseVersion) {
-	let (Some(db), Some(key), Some(path)) = (app.kdbx.as_mut(), app.db_key.as_ref(), app.config.default_database.as_ref()) else {
-		app.status = Some("Not saved: database is locked".to_string());
-		return;
-	};
-
-	let entries = match idx.and_then(|idx| app.entries.get_mut(idx)) {
-		Some(entry) => std::slice::from_mut(entry),
-		None => &mut [],
-	};
-
-	let saved_message = format!("Saved as {version}");
-	match save_database_as(path, key, db, entries, version) {
-		Ok(()) => app.status = Some(saved_message),
-		Err(err) => app.status = Some(format!("Failed to save: {err:#}")),
-	}
+	app.status = Some(message);
 }
 
 #[cfg(test)]

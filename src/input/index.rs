@@ -4,59 +4,81 @@ use crate::app::App;
 use crate::input::command::{handle_shortcut, preview_entry};
 use crate::input::{secret_pop, secret_push};
 
-fn start_delete_confirmation(app: &mut App, index: usize) {
-	if index >= app.entries.len() {
-		return;
-	}
+fn entry_in_bin(app: &App, index: usize) -> bool {
+	app.kdbx.as_ref().is_some_and(|db| {
+		db.recycle_bin
+			.is_some_and(|bin| app.entries.get(index).and_then(|entry| entry.group).is_some_and(|group| db.group_is_within(group, bin)))
+	})
+}
 
+fn entry_delete_hint(use_bin: bool, in_bin: bool) -> String {
+	let question = if in_bin {
+		"Permanently delete entry?"
+	} else if use_bin {
+		"Move entry to Recycle Bin ([r] Toggle)?"
+	} else {
+		"Permanently ([r] Toggle) delete entry?"
+	};
+	format!("{question}  [y] Confirm  [Esc] Cancel")
+}
+
+fn start_delete_confirmation(app: &mut App, index: usize) {
 	app.confirm_index_delete = Some(index);
-	app.status = Some("Delete this entry? [y] Confirm and save  [Esc] Cancel".to_string());
+	app.delete_to_bin = app.kdbx.as_ref().is_some_and(|db| db.recycle_bin_enabled);
+	app.status = Some(entry_delete_hint(app.delete_to_bin, entry_in_bin(app, index)));
 }
 
 fn handle_delete_confirmation(app: &mut App, key: KeyCode) {
-	let index = app.confirm_index_delete.take();
-	app.status = None;
-
-	if let Some(index) = index
-		&& let KeyCode::Char('y') = crate::input::normalize_shortcut(key)
-	{
-		delete_index_entry(app, index);
+	let Some(index) = app.confirm_index_delete else { return };
+	let in_bin = entry_in_bin(app, index);
+	match crate::input::normalize_shortcut(key) {
+		KeyCode::Char('r') if !in_bin => {
+			app.delete_to_bin = !app.delete_to_bin;
+			app.status = Some(entry_delete_hint(app.delete_to_bin, false));
+		}
+		KeyCode::Esc | KeyCode::Char('n') => {
+			app.confirm_index_delete = None;
+			app.status = None;
+		}
+		KeyCode::Char('y') => {
+			app.confirm_index_delete = None;
+			let Some(id) = app.entries.get(index).and_then(|entry| entry.id) else {
+				app.status = Some("Entry has not been saved".into());
+				return;
+			};
+			let use_bin = app.delete_to_bin;
+			let moved = use_bin && !in_bin;
+			app.status = Some(
+				match crate::groups_page::persist_change(app, |db| {
+					if !in_bin {
+						db.recycle_bin_enabled = use_bin;
+					}
+					if moved {
+						let bin = db.ensure_recycle_bin();
+						anyhow::ensure!(db.move_entry(id, bin), "Entry could not be moved");
+					} else {
+						db.entry_mut(id).ok_or_else(|| anyhow::anyhow!("Entry no longer exists"))?.remove();
+					}
+					Ok(())
+				}) {
+					Ok(()) if moved => "Entry moved to Recycle Bin".into(),
+					Ok(()) => "Entry deleted".into(),
+					Err(error) => format!("Delete failed: {error:#}"),
+				},
+			);
+		}
+		_ => {}
 	}
-}
-
-fn delete_index_entry(app: &mut App, index: usize) {
-	let Some(entry) = app.entries.get(index) else {
-		return;
-	};
-
-	let id = entry.id;
-
-	let (Some(db), Some(key), Some(path)) = (app.kdbx.as_mut(), app.db_key.as_ref(), app.config.default_database.as_ref()) else {
-		app.status = Some("Not deleted: database is locked".to_string());
-		return;
-	};
-
-	let result = match id {
-		Some(id) => crate::db::delete_entry(path, key, db, id),
-		None => crate::db::save_database(path, key, db, &mut []),
-	};
-	if let Err(err) = result {
-		app.status = Some(format!("Failed to delete: {err:#}"));
-		return;
-	}
-
-	app.entries.remove(index);
-	app.refresh_filter();
-	app.status = Some("Entry deleted".to_string());
 }
 
 fn move_selection_to(app: &mut App, selected: usize) {
-	if app.filtered.is_empty() {
+	let row_count = app.row_count();
+	if row_count == 0 {
 		return;
 	}
 
 	app.status = None;
-	app.index_state.select(Some(selected.min(app.filtered.len() - 1)));
+	app.index_state.select(Some(selected.min(row_count - 1)));
 }
 
 pub fn handle_index_input(app: &mut App, key: KeyEvent) {
@@ -69,9 +91,7 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 		if let KeyCode::Char(c) = key.code {
 			app.status = None;
 			if c.eq_ignore_ascii_case(&'d') {
-				if let Some(selected) = app.index_state.selected()
-					&& let Some(&index) = app.filtered.get(selected)
-				{
+				if let Some(index) = app.selected_entry() {
 					start_delete_confirmation(app, index);
 				}
 			} else if c.eq_ignore_ascii_case(&'f') {
@@ -110,7 +130,7 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 		}
 
 		KeyCode::Down => {
-			let row_count = app.filtered.len();
+			let row_count = app.row_count();
 
 			if row_count == 0 {
 				return;
@@ -126,7 +146,7 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 		}
 
 		KeyCode::Up => {
-			let row_count = app.filtered.len();
+			let row_count = app.row_count();
 
 			if row_count == 0 {
 				return;
@@ -142,7 +162,7 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 		}
 
 		KeyCode::PageDown => {
-			let row_count = app.filtered.len();
+			let row_count = app.row_count();
 			if row_count == 0 {
 				return;
 			}
@@ -154,7 +174,7 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 		}
 
 		KeyCode::PageUp => {
-			let row_count = app.filtered.len();
+			let row_count = app.row_count();
 			if row_count == 0 {
 				return;
 			}
@@ -169,8 +189,8 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 			move_selection_to(app, 0);
 		}
 
-		KeyCode::End if !app.filtered.is_empty() => {
-			move_selection_to(app, app.filtered.len() - 1);
+		KeyCode::End if app.row_count() > 0 => {
+			move_selection_to(app, app.row_count() - 1);
 		}
 
 		_ => {}

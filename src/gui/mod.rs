@@ -113,7 +113,7 @@ impl Session {
 	}
 
 	fn pending_work(&self) -> bool {
-		self.app.pending_unlock || self.app.pending_kdf_change.is_some() || self.app.pending_save.is_some()
+		self.app.pending_unlock || self.app.pending_kdf_change.is_some() || self.app.pending_save.is_some() || crate::groups_page::pending(&self.app)
 	}
 
 	fn process_pending_work(&mut self) -> bool {
@@ -124,6 +124,8 @@ impl Session {
 			crate::input::login::attempt_unlock(&mut self.app);
 		} else if self.app.pending_kdf_change.is_some() {
 			crate::input::settings::process_kdf_change(&mut self.app);
+		} else if crate::groups_page::pending(&self.app) {
+			crate::groups_page::process_pending(&mut self.app);
 		} else {
 			process_pending_save(&mut self.app);
 		}
@@ -248,13 +250,25 @@ impl Session {
 					return SelectionChange::Clear;
 				}
 			}
+			Input::Press { button: 1, x, y, time } if self.app.screen == Screen::Groups => {
+				let group = self.viewport.row_at(x, y).and_then(|row| crate::groups_page::click_row(&mut self.app, row));
+				let open = double_click(&mut self.last_click, group.map(ClickTarget::Group), time);
+				if group.is_some() {
+					self.app.last_activity = Instant::now();
+					self.app.status = None;
+					if open {
+						app::handle_key(&mut self.app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+					}
+					self.redraw = true;
+				}
+			}
 			Input::Press { button, x, y, time } if self.app.screen == Screen::Index && self.app.confirm_index_delete.is_none() => match button {
 				1 => {
 					let first_row = usize::from(SEARCH_HEIGHT + header_height(self.app.slim_mode));
 					let row = self.viewport.row_at(x, y).and_then(|row| row.checked_sub(first_row));
 					let selected = row.filter(|&row| row < self.app.index_page_size).map(|row| self.app.index_state.offset() + row);
-					let click = selected.and_then(|row| self.app.filtered.get(row).map(|&entry| (row, entry)));
-					let open = double_click(&mut self.last_click, click.map(|(_, entry)| ClickTarget::Entry(entry)), time);
+					let click = selected.and_then(|row| self.app.filtered.get(row).map(|&entry| (row, ClickTarget::Entry(entry))));
+					let open = double_click(&mut self.last_click, click.map(|(_, target)| target), time);
 					if let Some((row, _)) = click {
 						self.app.last_activity = Instant::now();
 						self.app.index_state.select(Some(row));
@@ -411,6 +425,7 @@ impl ReadonlySelection {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClickTarget {
 	Entry(usize),
+	Group(Option<keepass::db::GroupId>),
 	Readonly(ReadonlyTarget),
 }
 
@@ -618,14 +633,14 @@ mod tests {
 		let area = Rect::new(0, 0, GRID.width, GRID.height);
 		let hit = |column, row| field_at_position(area, false, false, column, row);
 		assert_eq!(hit(0.0, 0), None);
-		for field in 0..5 {
+		for field in 0..6 {
 			assert_eq!(hit(0.0, field as u16 + 1), Some((field, true)));
 			assert_eq!(hit(20.0, field as u16 + 1), Some((field, false)));
 		}
-		assert_eq!(hit(0.0, 6), Some((5, true)));
-		assert_eq!(hit(20.0, 6), Some((5, false)));
-		assert_eq!(hit(0.0, 7), Some((5, false)));
-		assert_eq!(hit(0.0, GRID.height - 2), Some((5, false)));
+		assert_eq!(hit(0.0, 7), Some((6, true)));
+		assert_eq!(hit(20.0, 7), Some((6, false)));
+		assert_eq!(hit(0.0, 8), Some((6, false)));
+		assert_eq!(hit(0.0, GRID.height - 2), Some((6, false)));
 		assert_eq!(hit(0.0, GRID.height - 1), None);
 	}
 

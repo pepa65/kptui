@@ -20,9 +20,9 @@ pub(crate) fn header_height(slim_mode: bool) -> u16 {
 
 fn help_items(slim_mode: bool) -> &'static [&'static str] {
 	if slim_mode {
-		&["[^f]", "[Enter]", "[Esc]", "[^n]", "[^d]", "[^c]"]
+		&["[^f]", "[^g]", "[Enter]", "[Esc]", "[^n]", "[^d]", "[^c]"]
 	} else {
-		&["[^f] Filter", "[Enter] View", "[Esc] Quit", "[^n] New", "[^d] Delete", "[^c] Config"]
+		&["[^f] Filter", "[^g] Groups", "[Enter] View", "[Esc] Quit", "[^n] New", "[^d] Delete", "[^c] Config"]
 	}
 }
 
@@ -60,7 +60,6 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	let visible_rows = usize::from(index_area.height.saturating_sub(header_height(app.slim_mode)));
 	app.index_page_size = visible_rows.max(1);
 
-	// Keep the app's selection and scroll offset relative to the full filtered list.
 	let count = app.filtered.len();
 	let selected = app.index_state.selected().filter(|&row| row < count);
 	let mut offset = app.index_state.offset().min(count.saturating_sub(visible_rows.max(1)));
@@ -71,6 +70,7 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	}
 	*app.index_state.offset_mut() = offset;
 	let end = offset.saturating_add(visible_rows).min(count);
+
 	let rows = app.filtered[offset..end].iter().map(|&i| {
 		let entry = &app.entries[i];
 		if app.slim_mode {
@@ -90,14 +90,16 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 		.style(Style::new().fg(app.theme.text))
 		.row_highlight_style(Style::new().fg(app.theme.selection_fg).bg(app.theme.selection_bg).bold());
 	if !app.slim_mode {
-		table_index = table_index.header(Row::new(["Name", "User", "Modified"]).style(Style::new().bold().fg(app.theme.header)));
+		let last = "Modified";
+		table_index = table_index.header(Row::new(["Name", "User", last]).style(Style::new().bold().fg(app.theme.header)));
 	}
 	let mut visible_state = TableState::default().with_selected(selected.filter(|&row| (offset..end).contains(&row)).map(|row| row - offset));
 	frame.render_stateful_widget(table_index, index_area, &mut visible_state);
 
 	let query_area = vertical[0];
-	let title = if app.search_notes { "Index [Name/User/Notes] " } else { "Index [Name/User] " };
-	let section = super::section(title, &app.theme, 0).padding(Padding::ZERO);
+	let fields = if app.search_notes { "[Name/User/Notes]" } else { "[Name/User]" };
+	let title = format!("Index {} {fields} ", crate::groups_page::path(app, app.group));
+	let section = super::section(&title, &app.theme, 0).padding(Padding::ZERO);
 	let field = section.inner(query_area);
 	app.max_len = usize::from(field.width).min(crate::input::SECRET_CAP);
 	let input_text = app.query.clone();

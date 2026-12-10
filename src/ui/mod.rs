@@ -16,7 +16,7 @@ fn mask_password(text: &str) -> String {
 	crate::DOT.repeat(text.chars().count())
 }
 
-fn section<'a>(title: &'a str, theme: &Theme, inset: u16) -> Block<'a> {
+pub(crate) fn section<'a>(title: &'a str, theme: &Theme, inset: u16) -> Block<'a> {
 	// Keep the content's insets and reserve the title row with no border glyphs.
 	Block::new().title(title).title_style(Style::new().fg(theme.error)).padding(Padding::new(inset, inset, 0, 1))
 }

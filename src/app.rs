@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyEvent};
+use keepass::db::GroupId;
 use keepass::{Database, DatabaseKey};
 use ratatui::{
 	Frame, Terminal,
@@ -14,6 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::config::{Config, load_config};
 use crate::db::Entry;
+use crate::groups::GroupInfo;
 use crate::input::SECRET_CAP;
 use crate::input::edit::{handle_edit_input, process_pending_save};
 use crate::input::fieldedit::FieldEditor;
@@ -32,6 +34,7 @@ pub enum Screen {
 	Index,
 	Edit,
 	Settings,
+	Groups,
 }
 
 #[derive(PartialEq, Eq)]
@@ -86,6 +89,7 @@ pub struct App {
 	pub index_state: TableState,
 	pub index_page_size: usize,
 	pub confirm_index_delete: Option<usize>,
+	pub delete_to_bin: bool,
 	pub edit_state: ListState,
 	pub edit_entry: Option<Entry>,
 	pub edit_original: Option<Entry>,
@@ -101,7 +105,13 @@ pub struct App {
 	/// Whether the password of the open entry is shown (Control-R), instead of dots.
 	pub show_password: bool,
 	pub entries: Vec<Entry>,
+	/// The entries on the Index.
 	pub filtered: Vec<usize>,
+	/// All groups below the root group.
+	pub groups: Vec<GroupInfo>,
+	pub group_page: crate::groups_page::GroupPage,
+	/// The group being browsed (`None`: the root group).
+	pub group: Option<GroupId>,
 	pub kdbx: Option<Database>,
 	pub db_key: Option<DatabaseKey>,
 	pub theme: Theme,
@@ -155,6 +165,16 @@ impl App {
 			.iter()
 			.enumerate()
 			.filter(|(_, entry)| {
+				let Some(db) = &self.kdbx else { return query.is_empty() };
+				let root = db.root().id();
+				let parent = entry.group.unwrap_or(root);
+				if self.group.is_some_and(|group| !db.group_is_within(parent, group))
+					|| db
+						.recycle_bin
+						.is_some_and(|bin| !self.group.is_some_and(|group| db.group_is_within(group, bin)) && db.group_is_within(parent, bin))
+				{
+					return false;
+				}
 				query.is_empty()
 					|| Zeroizing::new(entry.name.to_lowercase()).contains(query.as_str())
 					|| Zeroizing::new(entry.user.to_lowercase()).contains(query.as_str())
@@ -175,15 +195,41 @@ impl App {
 	}
 
 	pub fn refresh_filter(&mut self) {
+		self.groups = self.kdbx.as_ref().map(crate::groups::groups_of).unwrap_or_default();
+		if self.group.is_some_and(|id| !self.groups.iter().any(|group| group.id == id)) {
+			self.group = None;
+		}
+
 		self.filtered = self.compute_filtered();
 
-		let count = self.filtered.len();
+		let count = self.row_count();
 		self.index_state.select(if count == 0 { None } else { Some(0) });
+	}
+
+	/// The number of matching entries on the Index.
+	pub fn row_count(&self) -> usize {
+		self.filtered.len()
+	}
+
+	/// The entry on the selected Index row, as an index into `entries`.
+	pub fn selected_entry(&self) -> Option<usize> {
+		let row = self.index_state.selected()?;
+		self.filtered.get(row).copied()
+	}
+
+	/// The Index row showing an entry.
+	pub fn row_of_entry(&self, entry: usize) -> Option<usize> {
+		self.filtered.iter().position(|&index| index == entry)
+	}
+
+	/// The path of a group, like `/Internet/Email`.
+	pub fn group_path(&self, group: Option<GroupId>) -> String {
+		crate::groups::path(&self.groups, group)
 	}
 }
 
 pub fn maybe_auto_exit(app: &mut App) {
-	if !matches!(app.screen, Screen::Index | Screen::Edit | Screen::Settings) {
+	if !matches!(app.screen, Screen::Index | Screen::Edit | Screen::Settings | Screen::Groups) {
 		return;
 	}
 
@@ -246,6 +292,7 @@ pub fn try_start(slim_mode: bool, password: Zeroizing<String>) -> anyhow::Result
 		index_state: TableState::default().with_selected(Some(0)),
 		index_page_size: 1,
 		confirm_index_delete: None,
+		delete_to_bin: false,
 		edit_state: ListState::default(),
 		edit_entry: None,
 		edit_original: None,
@@ -261,6 +308,9 @@ pub fn try_start(slim_mode: bool, password: Zeroizing<String>) -> anyhow::Result
 		show_password: false,
 		entries: Vec::new(),
 		filtered: Vec::new(),
+		groups: Vec::new(),
+		group_page: Default::default(),
+		group: None,
 		kdbx: None,
 		db_key: None,
 		creating_database: false,
@@ -296,6 +346,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 		Screen::Index => draw_index(frame, app),
 		Screen::Edit => return draw_edit(frame, app),
 		Screen::Settings => return draw_settings(frame, app),
+		Screen::Groups => crate::groups_page::draw(frame, app),
 	}
 	None
 }
@@ -307,6 +358,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
 		Screen::Index => handle_index_input(app, key),
 		Screen::Edit => handle_edit_input(app, key),
 		Screen::Settings => handle_settings_input(app, key),
+		Screen::Groups => crate::groups_page::handle(app, key),
 	}
 }
 
@@ -340,6 +392,10 @@ pub fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, slim_mode: boo
 		}
 		if app.pending_kdf_change.is_some() {
 			crate::input::settings::process_kdf_change(&mut app);
+			continue;
+		}
+		if crate::groups_page::pending(&app) {
+			crate::groups_page::process_pending(&mut app);
 			continue;
 		}
 		if app.pending_save.is_some() {

@@ -17,11 +17,12 @@ use crate::input::fieldview::{cursor_position, wrap_ranges};
 use crate::util::wrap_help_items;
 
 const NAME_INDEX: usize = 0;
-const USER_INDEX: usize = 1;
-const PASSWORD_INDEX: usize = 2;
-const URL_INDEX: usize = 3;
-const TOTP_INDEX: usize = 4;
-const NOTES_INDEX: usize = 5;
+const GROUP_INDEX: usize = 1;
+const USER_INDEX: usize = 2;
+const PASSWORD_INDEX: usize = 3;
+const URL_INDEX: usize = 4;
+const TOTP_INDEX: usize = 5;
+const NOTES_INDEX: usize = 6;
 
 /// The Control-R hint. "Show" and "Hide" have the same width, so the help
 /// lines wrap the same either way.
@@ -176,6 +177,7 @@ fn selection_rect(area: Rect, row: u16, text: &str, visible: &Range<usize>, sele
 fn value_area(inner: Rect, field: usize) -> Rect {
 	let label = match field {
 		NAME_INDEX => "Name: ",
+		GROUP_INDEX => "Group: ",
 		USER_INDEX => "User: ",
 		PASSWORD_INDEX => "Password: ",
 		URL_INDEX => "URL: ",
@@ -324,17 +326,19 @@ pub fn draw_edit(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 		}
 	};
 	let styles = [label_style, editing_style, normal, placeholder];
+	let group_path = crate::groups_page::path(app, entry.group);
 	let items = vec![
 		compact_field(selected, NAME_INDEX, "Name", name, vec![], true, styles),
+		compact_field(selected, GROUP_INDEX, "Group", &group_path, vec![], true, styles),
 		compact_field(selected, USER_INDEX, "User", user, vec![], true, styles),
 		compact_field(selected, PASSWORD_INDEX, "Password", "", vec![], !password_is_set, styles),
 		compact_field(selected, URL_INDEX, "URL", url, vec![], true, styles),
 		compact_field(selected, TOTP_INDEX, "TOTP", "", totp_extra, totp_raw.is_empty(), styles),
 	];
 	let title = if is_new_entry {
-		"New Entry ".to_owned()
+		"New Entry ".to_string()
 	} else if last_modified.is_empty() {
-		"Entry ".to_owned()
+		"Entry ".to_string()
 	} else {
 		format!("Entry - modified {last_modified} ")
 	};
