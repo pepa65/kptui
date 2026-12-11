@@ -100,6 +100,7 @@ pub struct App {
 	pub pending_save: Option<keepass::config::DatabaseVersion>,
 	pub pending_unlock: bool,
 	pub pending_kdf_change: Option<KdfChange>,
+	pub pending_settings_save: Option<crate::input::settings::SettingsSave>,
 	pub confirm_delete: bool,
 	pub confirm_exit: bool,
 	/// Whether the password of the open entry is shown (Control-R), instead of dots.
@@ -107,6 +108,7 @@ pub struct App {
 	pub entries: Vec<Entry>,
 	/// The entries on the Index.
 	pub filtered: Vec<usize>,
+	pub index_groups: Vec<usize>,
 	/// All groups below the root group.
 	pub groups: Vec<GroupInfo>,
 	pub group_page: crate::groups_page::GroupPage,
@@ -200,26 +202,34 @@ impl App {
 			self.group = None;
 		}
 
+		self.index_groups = crate::groups::children(&self.groups, self.group);
 		self.filtered = self.compute_filtered();
 
 		let count = self.row_count();
 		self.index_state.select(if count == 0 { None } else { Some(0) });
 	}
 
-	/// The number of matching entries on the Index.
+	/// The number of child groups and matching entries on the Index.
 	pub fn row_count(&self) -> usize {
-		self.filtered.len()
+		self.index_groups.len() + self.filtered.len()
+	}
+
+	pub fn index_group_at(&self, row: usize) -> Option<&GroupInfo> {
+		self.index_groups.get(row).and_then(|&index| self.groups.get(index))
+	}
+
+	pub fn index_entry_at(&self, row: usize) -> Option<usize> {
+		self.filtered.get(row.checked_sub(self.index_groups.len())?).copied()
 	}
 
 	/// The entry on the selected Index row, as an index into `entries`.
 	pub fn selected_entry(&self) -> Option<usize> {
-		let row = self.index_state.selected()?;
-		self.filtered.get(row).copied()
+		self.index_entry_at(self.index_state.selected()?)
 	}
 
 	/// The Index row showing an entry.
 	pub fn row_of_entry(&self, entry: usize) -> Option<usize> {
-		self.filtered.iter().position(|&index| index == entry)
+		self.filtered.iter().position(|&index| index == entry).map(|row| self.index_groups.len() + row)
 	}
 
 	/// The path of a group, like `/Internet/Email`.
@@ -303,11 +313,13 @@ pub fn try_start(slim_mode: bool, password: Zeroizing<String>) -> anyhow::Result
 		pending_save: None,
 		pending_unlock: false,
 		pending_kdf_change: None,
+		pending_settings_save: None,
 		confirm_delete: false,
 		confirm_exit: false,
 		show_password: false,
 		entries: Vec::new(),
 		filtered: Vec::new(),
+		index_groups: Vec::new(),
 		groups: Vec::new(),
 		group_page: Default::default(),
 		group: None,
@@ -388,6 +400,10 @@ pub fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, slim_mode: boo
 		}
 		if app.pending_unlock {
 			attempt_unlock(&mut app);
+			continue;
+		}
+		if app.pending_settings_save.is_some() {
+			crate::input::settings::process_settings_save(&mut app);
 			continue;
 		}
 		if app.pending_kdf_change.is_some() {

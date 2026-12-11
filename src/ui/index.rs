@@ -18,11 +18,18 @@ pub(crate) fn header_height(slim_mode: bool) -> u16 {
 	u16::from(!slim_mode)
 }
 
-fn help_items(slim_mode: bool) -> &'static [&'static str] {
-	if slim_mode {
-		&["[^f]", "[^g]", "[Enter]", "[Esc]", "[^n]", "[^d]", "[^c]"]
+fn help_items(app: &App) -> [&'static str; 7] {
+	let esc = if !app.query.is_empty() {
+		"[Esc] Clear"
+	} else if app.group.is_some() {
+		"[Esc] Up"
 	} else {
-		&["[^f] Filter", "[^g] Groups", "[Enter] View", "[Esc] Quit", "[^n] New", "[^d] Delete", "[^c] Config"]
+		"[Esc] Quit"
+	};
+	if app.slim_mode {
+		["[^f]", "[^g]", "[Enter]", esc, "[^n]", "[^d]", "[^c]"]
+	} else {
+		["[^f] Filter", "[^g] Groups", "[Enter] Open", esc, "[^n] New", "[^d] Delete", "[^c] Config"]
 	}
 }
 
@@ -41,7 +48,7 @@ fn slim_row<'a>(entry: &'a Entry, theme: &Theme) -> Line<'a> {
 pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	let full_area = frame.area();
 	let help_width = full_area.width;
-	let help_lines = wrap_help_items(help_items(app.slim_mode), help_width);
+	let help_lines = wrap_help_items(&help_items(app), help_width);
 	let help_height = help_lines.len() as u16;
 	let vertical = Layout::default()
 		.direction(Direction::Vertical)
@@ -60,7 +67,7 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	let visible_rows = usize::from(index_area.height.saturating_sub(header_height(app.slim_mode)));
 	app.index_page_size = visible_rows.max(1);
 
-	let count = app.filtered.len();
+	let count = app.row_count();
 	let selected = app.index_state.selected().filter(|&row| row < count);
 	let mut offset = app.index_state.offset().min(count.saturating_sub(visible_rows.max(1)));
 	if visible_rows > 0
@@ -71,13 +78,22 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 	*app.index_state.offset_mut() = offset;
 	let end = offset.saturating_add(visible_rows).min(count);
 
-	let rows = app.filtered[offset..end].iter().map(|&i| {
-		let entry = &app.entries[i];
-		if app.slim_mode {
+	let rows = (offset..end).filter_map(|row| {
+		if let Some(group) = app.index_group_at(row) {
+			let name = format!("{}/", group.name);
+			let style = Style::new().fg(app.theme.accent);
+			return Some(if app.slim_mode {
+				Row::new([Cell::from(format!("{name} {}", group.contents))]).style(style)
+			} else {
+				Row::new([Cell::from(name), Cell::from(""), Cell::from(group.contents.as_str())]).style(style)
+			});
+		}
+		let entry = &app.entries[app.index_entry_at(row)?];
+		Some(if app.slim_mode {
 			Row::new([Cell::from(slim_row(entry, &app.theme))])
 		} else {
 			Row::new([Cell::from(entry.name.as_str()), Cell::from(masked_user(entry, &app.theme)), Cell::from(entry.date_last_modify.as_str())])
-		}
+		})
 	});
 
 	let column_widths = if app.slim_mode {
@@ -113,8 +129,48 @@ pub fn draw_index(frame: &mut Frame, app: &mut App) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crossterm::event::{KeyCode, KeyEvent};
 	use ratatui::{Terminal, backend::TestBackend};
 	use zeroize::Zeroizing;
+
+	#[test]
+	fn index_navigates_child_groups_and_clears_search_before_leaving() {
+		let mut app = crate::app::start(false, Zeroizing::new(String::new()));
+		let mut db = keepass::Database::new();
+		let mut root = db.root_mut();
+		let mut work = root.add_group();
+		work.name = "Work".into();
+		let work_id = work.id();
+		work.add_entry().set_unprotected("Title", "Direct");
+		work.add_group().name = "Nested".into();
+		app.entries = crate::db::entries_of(&db);
+		app.kdbx = Some(db);
+		app.refresh_filter();
+		assert_eq!(app.selected_entry(), None);
+		assert_eq!(app.row_of_entry(0), Some(1));
+
+		let mut terminal = Terminal::new(TestBackend::new(100, 12)).unwrap();
+		let frame = terminal.draw(|frame| draw_index(frame, &mut app)).unwrap();
+		let rendered: String = frame.buffer.content.iter().map(|cell| cell.symbol()).collect();
+		assert!(rendered.contains("Work/"));
+		assert!(rendered.contains("(1 group, 1 entry)"));
+
+		let press = |app: &mut App, key| crate::input::index::handle_index_input(app, KeyEvent::from(key));
+		press(&mut app, KeyCode::Right);
+		assert_eq!(app.group, Some(work_id));
+		press(&mut app, KeyCode::Char('D'));
+		assert!(help_items(&app).contains(&"[Esc] Clear"));
+		press(&mut app, KeyCode::Esc);
+		assert!(app.query.is_empty());
+		assert_eq!(app.group, Some(work_id));
+		assert!(help_items(&app).contains(&"[Esc] Up"));
+		press(&mut app, KeyCode::Esc);
+		assert_eq!(app.group, None);
+		assert_eq!(app.index_state.selected(), Some(0));
+		assert!(help_items(&app).contains(&"[Esc] Quit"));
+		press(&mut app, KeyCode::Esc);
+		assert!(app.should_quit);
+	}
 
 	#[test]
 	fn index_window_tracks_selection_and_preserves_global_offset() {

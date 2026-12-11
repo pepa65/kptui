@@ -1,4 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use zeroize::Zeroize;
 
 use crate::app::App;
 use crate::input::command::{handle_shortcut, preview_entry};
@@ -81,6 +82,16 @@ fn move_selection_to(app: &mut App, selected: usize) {
 	app.index_state.select(Some(selected.min(row_count - 1)));
 }
 
+fn go_to_parent(app: &mut App) {
+	let Some(current) = app.group else { return };
+	app.group = app.groups.iter().find(|group| group.id == current).and_then(|group| group.parent);
+	app.status = None;
+	app.refresh_filter();
+	if let Some(row) = app.index_groups.iter().position(|&index| app.groups[index].id == current) {
+		app.index_state.select(Some(row));
+	}
+}
+
 pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 	if app.confirm_index_delete.is_some() {
 		handle_delete_confirmation(app, key.code);
@@ -120,10 +131,25 @@ pub fn handle_index_input(app: &mut App, key: KeyEvent) {
 			app.refresh_filter();
 		}
 
-		KeyCode::Enter => {
+		KeyCode::Enter | KeyCode::Right => {
 			app.status = None;
-			preview_entry(app);
+			if let Some(group) = app.index_state.selected().and_then(|row| app.index_group_at(row)) {
+				app.group = Some(group.id);
+				app.refresh_filter();
+			} else if key.code == KeyCode::Enter {
+				preview_entry(app);
+			}
 		}
+
+		KeyCode::Left => go_to_parent(app),
+
+		KeyCode::Esc if !app.query.is_empty() => {
+			app.status = None;
+			app.query.zeroize();
+			app.refresh_filter();
+		}
+
+		KeyCode::Esc if app.group.is_some() => go_to_parent(app),
 
 		KeyCode::Esc => {
 			app.should_quit = true;

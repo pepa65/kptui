@@ -5,7 +5,7 @@
 [![license](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/pepa65/kptui/blob/main/LICENSE.md)
 [![downloads](https://img.shields.io/crates/d/kptui.svg)](https://crates.io/crates/kptui)
 
-# kptui 0.47.0
+# kptui 0.47.1
 **Highly secure TUI password manager for [KeePass](https://keepass.info/) KDBX vaults (includes Linux GUI)**
 * Compatible with the PassKeeper/KeePass KDBX `.kdb` and `.kdbx` file format.
 * By default, it preserves the database format of `KDBX4.0` or `KDBX4.1` files, which can be used by:
@@ -33,7 +33,8 @@
 * **Filtered search**: Start typing on the index screen to filter entries on Name & User,
   or on Name/User/Notes (toggled by `Ctrl-f`).
 * **Groups**: The Index starts at `/` and lists entries recursively in the selected group.
-  - `Ctrl-g` opens Groups. Use Enter to select, `Ctrl-n` to add a group, `Ctrl-r` to rename, or `Ctrl-d` to delete.
+  - The Index shows direct child groups first. Open a group with Enter or Right, and go up with Left or Esc. Esc clears a search first.
+  - `Ctrl-g` opens Groups. Use Enter to select, `n` to add, `r` to rename, `m` to move, or `d` to delete.
   - The Group field below Name opens a picker with Select and Add. New entries start in the current Index group.
   - Deletion defaults to permanent. Use `r` in the confirmation to switch to the Recycle Bin and save that preference with the deletion.
   - Select the Recycle Bin in Groups to browse its contents. Deleting the bin permanently empties it.
@@ -71,7 +72,7 @@
 
 ## Usage
 ```
-kptui 0.47.0 - Highly secure TUI password manager for KeePass KDBX files (+GUI)
+kptui 0.47.1 - Highly secure TUI password manager for KeePass KDBX files (+GUI)
 Usage: kptui [tui | slim | gui | readme | help | version] [NAME[.toml]]
   NAME[.toml] (default: config) selects configfile ~/.config/kptui/NAME.toml
 ```
@@ -82,7 +83,7 @@ Usage: kptui [tui | slim | gui | readme | help | version] [NAME[.toml]]
 ## Installing
 ### Download static single-binary `kptui` for amd64 Linux
 ```
-wget https://github.com/pepa65/kptui/releases/download/0.47.0/kptui
+wget https://github.com/pepa65/kptui/releases/download/0.47.1/kptui
 sudo mv kptui /usr/local/bin
 sudo chown root:root /usr/local/bin/kptui
 sudo chmod +x /usr/local/bin/kptui
@@ -90,14 +91,14 @@ sudo chmod +x /usr/local/bin/kptui
 
 ### Download static single-binary `kptui` for Android
 ```
-wget -O kptui https://github.com/pepa65/kptui/releases/download/0.47.0/kptui_android
+wget -O kptui https://github.com/pepa65/kptui/releases/download/0.47.1/kptui_android
 sudo chmod +x /usr/local/bin/kptui
 ```
 
 ### Download deb/rpm `kpgui` for amd64 Linux
 ```
-wget https://github.com/pepa65/kptui/releases/download/0.47.0/kpgui_0.47.0-1_amd64.deb
-wget https://github.com/pepa65/kptui/releases/download/0.47.0/kpgui_0.47.0-1.x86_64.rpm
+wget https://github.com/pepa65/kptui/releases/download/0.47.1/kpgui_0.47.1-1_amd64.deb
+wget https://github.com/pepa65/kptui/releases/download/0.47.1/kpgui_0.47.1-1.x86_64.rpm
 ```
 
 ### Install with cargo

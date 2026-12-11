@@ -1,7 +1,6 @@
 //! The groups (folders) of a database, to browse the Index like a folder tree.
 //!
-//! The root group is represented by `None` throughout, so a database without
-//! groups works exactly as before: everything is in the root.
+//! The root group is represented by `None`.
 
 use std::collections::HashMap;
 
@@ -15,6 +14,7 @@ pub struct GroupInfo {
 	/// `None` for a group directly in the root group.
 	pub parent: Option<GroupId>,
 	pub name: String,
+	pub contents: String,
 }
 
 /// All groups below the root group, parents before their children.
@@ -30,12 +30,28 @@ pub fn groups_of(db: &Database) -> Vec<GroupInfo> {
 		};
 		for child in group.group_ids() {
 			if let Some(child_group) = db.group(child) {
-				groups.push(GroupInfo { id: child, parent: (id != root).then_some(id), name: child_group.name.clone() });
+				groups.push(GroupInfo {
+					id: child,
+					parent: (id != root).then_some(id),
+					name: child_group.name.clone(),
+					contents: contents(child_group.group_ids().count(), child_group.entry_ids().count()),
+				});
 				queue.push(child);
 			}
 		}
 	}
 	groups
+}
+
+fn contents(groups: usize, entries: usize) -> String {
+	let group_word = if groups == 1 { "group" } else { "groups" };
+	let entry_word = if entries == 1 { "entry" } else { "entries" };
+	match (groups, entries) {
+		(0, 0) => "(empty)".into(),
+		(0, _) => format!("({entries} {entry_word})"),
+		(_, 0) => format!("({groups} {group_word})"),
+		(_, _) => format!("({groups} {group_word}, {entries} {entry_word})"),
+	}
 }
 
 /// The group of every entry that isn't in the root group.
@@ -63,7 +79,6 @@ pub fn path(groups: &[GroupInfo], id: Option<GroupId>) -> String {
 }
 
 /// The child groups of a group (`None`: the root), as indices into `groups`, sorted by name.
-#[cfg(test)]
 pub fn children(groups: &[GroupInfo], parent: Option<GroupId>) -> Vec<usize> {
 	let mut children: Vec<usize> = (0..groups.len()).filter(|&index| groups[index].parent == parent).collect();
 	children.sort_by_cached_key(|&index| groups[index].name.to_lowercase());
