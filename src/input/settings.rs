@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -83,7 +83,7 @@ fn visible_row_count(app: &App) -> usize {
 }
 
 pub fn handle_settings_input(app: &mut App, key: KeyEvent) {
-	if app.pending_kdf_change.is_some() {
+	if app.pending_kdf_change.is_some() || app.pending_settings_save.is_some() {
 		return;
 	}
 
@@ -294,6 +294,21 @@ fn verify_keyfile_change_password(app: &mut App) {
 	}
 }
 
+pub enum SettingsSave {
+	Keyfile(Option<PathBuf>),
+	Password,
+	Import { entries: Vec<Entry>, source: PathBuf },
+}
+
+pub(crate) fn process_settings_save(app: &mut App) {
+	match app.pending_settings_save.take() {
+		Some(SettingsSave::Keyfile(path)) => save_keyfile_change(app, path),
+		Some(SettingsSave::Password) => save_password_change(app),
+		Some(SettingsSave::Import { entries, source }) => save_import(app, entries, &source),
+		None => {}
+	}
+}
+
 fn commit_keyfile_change(app: &mut App) {
 	let raw = app.keyfile_path_buffer.trim();
 	let new_keyfile = if raw.is_empty() { None } else { Some(expand_tilde(raw)) };
@@ -305,6 +320,11 @@ fn commit_keyfile_change(app: &mut App) {
 		return;
 	}
 
+	app.pending_settings_save = Some(SettingsSave::Keyfile(new_keyfile));
+	app.status = Some("Saving...".into());
+}
+
+fn save_keyfile_change(app: &mut App, new_keyfile: Option<PathBuf>) {
 	let password = std::mem::take(&mut app.current_password_buffer);
 	let result = rotate_database_credentials(app, &password, new_keyfile.as_deref());
 	app.current_password_buffer = password;
@@ -638,6 +658,11 @@ fn commit_password_change(app: &mut App) {
 		return;
 	}
 
+	app.pending_settings_save = Some(SettingsSave::Password);
+	app.status = Some("Saving...".into());
+}
+
+fn save_password_change(app: &mut App) {
 	let new_password = std::mem::replace(&mut app.new_password_buffer, zeroize::Zeroizing::new(String::with_capacity(crate::input::SECRET_CAP)));
 	let keyfile = app.config.keyfile.clone();
 	let result = rotate_database_credentials(app, &new_password, keyfile.as_deref());
@@ -760,6 +785,12 @@ fn confirm_import_kdbx_password(app: &mut App) {
 }
 
 fn finish_import(app: &mut App, imported: Vec<Entry>, source: &Path) {
+	reset_import_state(app);
+	app.pending_settings_save = Some(SettingsSave::Import { entries: imported, source: source.to_path_buf() });
+	app.status = Some("Saving...".into());
+}
+
+fn save_import(app: &mut App, imported: Vec<Entry>, source: &Path) {
 	let count = imported.len();
 
 	for mut entry in imported {
@@ -1071,6 +1102,39 @@ mod memory_setting_tests {
 	use super::*;
 	use keepass::config::{DatabaseVersion, KdfConfig};
 	use zeroize::Zeroizing;
+
+	#[test]
+	fn password_change_draws_saving_before_reencrypting() {
+		let mut app = crate::app::start(false, Zeroizing::new(String::new()));
+		let path = expand_tilde("~/password-rotation.kdbx");
+		app.config.keyfile = None;
+		let old = Zeroizing::new("old password".to_string());
+		let (db, key, entries) = crate::db::create_database(&path, 1, &old, None, crate::config::MIB).unwrap();
+		app.kdbx = Some(db);
+		app.db_key = Some(key);
+		app.entries = entries;
+		app.config.default_database = Some(path.clone());
+		app.screen = Screen::Settings;
+		app.changing_password = true;
+		app.password_change_step = PasswordChangeStep::ConfirmNew;
+		app.new_password_buffer.push_str("new password");
+		app.new_password_confirm.push_str("new password");
+		handle_settings_input(&mut app, KeyEvent::from(KeyCode::Enter));
+		assert!(matches!(app.pending_settings_save, Some(SettingsSave::Password)));
+		assert!(unlock_database(&path, &old, None).is_ok());
+
+		let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(96, 26)).unwrap();
+		let frame = terminal
+			.draw(|frame| {
+				crate::app::draw(frame, &mut app);
+			})
+			.unwrap();
+		let rendered: String = frame.buffer.content.iter().map(|cell| cell.symbol()).collect();
+		assert!(rendered.contains("Saving..."));
+		process_settings_save(&mut app);
+		assert_eq!(app.status.as_deref(), Some("master password changed"));
+		assert!(unlock_database(&path, &Zeroizing::new("new password".into()), None).is_ok());
+	}
 
 	#[test]
 	fn iterations_commit_announces_the_change_before_saving() {

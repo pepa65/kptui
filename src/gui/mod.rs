@@ -113,7 +113,11 @@ impl Session {
 	}
 
 	fn pending_work(&self) -> bool {
-		self.app.pending_unlock || self.app.pending_kdf_change.is_some() || self.app.pending_save.is_some() || crate::groups_page::pending(&self.app)
+		self.app.pending_unlock
+			|| self.app.pending_settings_save.is_some()
+			|| self.app.pending_kdf_change.is_some()
+			|| self.app.pending_save.is_some()
+			|| crate::groups_page::pending(&self.app)
 	}
 
 	fn process_pending_work(&mut self) -> bool {
@@ -122,6 +126,8 @@ impl Session {
 		}
 		if self.app.pending_unlock {
 			crate::input::login::attempt_unlock(&mut self.app);
+		} else if self.app.pending_settings_save.is_some() {
+			crate::input::settings::process_settings_save(&mut self.app);
 		} else if self.app.pending_kdf_change.is_some() {
 			crate::input::settings::process_kdf_change(&mut self.app);
 		} else if crate::groups_page::pending(&self.app) {
@@ -267,7 +273,14 @@ impl Session {
 					let first_row = usize::from(SEARCH_HEIGHT + header_height(self.app.slim_mode));
 					let row = self.viewport.row_at(x, y).and_then(|row| row.checked_sub(first_row));
 					let selected = row.filter(|&row| row < self.app.index_page_size).map(|row| self.app.index_state.offset() + row);
-					let click = selected.and_then(|row| self.app.filtered.get(row).map(|&entry| (row, ClickTarget::Entry(entry))));
+					let click = selected.and_then(|row| {
+						let target = if let Some(group) = self.app.index_group_at(row) {
+							ClickTarget::Group(Some(group.id))
+						} else {
+							ClickTarget::Entry(self.app.index_entry_at(row)?)
+						};
+						Some((row, target))
+					});
 					let open = double_click(&mut self.last_click, click.map(|(_, target)| target), time);
 					if let Some((row, _)) = click {
 						self.app.last_activity = Instant::now();

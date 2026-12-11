@@ -23,9 +23,11 @@ pub struct GroupPage {
 	name: Option<(bool, FieldEditor)>,
 	delete: Option<(GroupId, bool)>,
 	pending: Option<GroupSave>,
+	moving: Option<GroupId>,
 }
 
 enum GroupSave {
+	Move { id: GroupId, destination: Option<GroupId> },
 	Delete { id: GroupId, use_bin: bool, in_bin: bool },
 	Name { parent: Option<GroupId>, rename: bool, name: String },
 }
@@ -60,14 +62,34 @@ pub fn path(app: &App, id: Option<GroupId>) -> String {
 
 pub fn open(app: &mut App, picker: bool) {
 	let selected = if picker { app.edit_entry.as_ref().and_then(|entry| entry.group) } else { app.group };
+	open_at(app, picker, selected);
+}
+
+fn open_at(app: &mut App, picker: bool, selected: Option<GroupId>) {
 	app.group_page = GroupPage { picker, ..GroupPage::default() };
 	refresh_rows(app, selected);
 	app.status = None;
 	app.screen = Screen::Groups;
 }
 
+pub(crate) fn request_delete_from_index(app: &mut App, id: GroupId) {
+	open_at(app, false, Some(id));
+	request_delete(app, id);
+}
+
+fn request_delete(app: &mut App, id: GroupId) {
+	if let Some(db) = &app.kdbx {
+		app.group_page.delete = Some((id, db.recycle_bin_enabled));
+	}
+}
+
 fn refresh_rows(app: &mut App, selected: Option<GroupId>) {
-	let mut rows: Vec<_> = app.groups.iter().map(|group| group.id).collect();
+	let mut rows: Vec<_> = app
+		.groups
+		.iter()
+		.map(|group| group.id)
+		.filter(|&id| !app.group_page.moving.is_some_and(|moving| app.kdbx.as_ref().is_some_and(|db| db.group_is_within(id, moving))))
+		.collect();
 	rows.sort_by_cached_key(|&id| path(app, Some(id)));
 	let row = rows.iter().position(|&id| Some(id) == selected).map_or(0, |i| i + 1);
 	app.group_page.rows = rows;
@@ -75,7 +97,10 @@ fn refresh_rows(app: &mut App, selected: Option<GroupId>) {
 }
 
 fn select(app: &mut App, group: Option<GroupId>) {
-	if app.group_page.picker {
+	if let Some(id) = app.group_page.moving {
+		app.group_page.pending = Some(GroupSave::Move { id, destination: group });
+		app.status = Some("Moving group...".into());
+	} else if app.group_page.picker {
 		if let Some(entry) = &mut app.edit_entry {
 			entry.group = group;
 		}
@@ -103,13 +128,16 @@ pub(crate) fn persist_change(app: &mut App, change: impl FnOnce(&mut Database) -
 }
 
 pub fn handle(app: &mut App, key: KeyEvent) {
+	if pending(app) {
+		return;
+	}
 	let row = app.group_page.list.selected().unwrap_or(0);
 	let group = row.checked_sub(1).and_then(|i| app.group_page.rows.get(i)).copied();
 	if let Some((id, use_bin)) = app.group_page.delete {
 		let Some(db) = app.kdbx.as_ref() else { return };
 		let in_bin = db.recycle_bin.is_some_and(|bin| db.group_is_within(id, bin) || db.group_is_within(bin, id));
 		match key.code {
-			KeyCode::Char('r' | 'R') if !in_bin => app.group_page.delete = Some((id, !use_bin)),
+			KeyCode::Char('t' | 'T') if !in_bin => app.group_page.delete = Some((id, !use_bin)),
 			KeyCode::Esc | KeyCode::Char('n' | 'N') => app.group_page.delete = None,
 			KeyCode::Char('y' | 'Y') => {
 				app.group_page.delete = None;
@@ -138,24 +166,42 @@ pub fn handle(app: &mut App, key: KeyEvent) {
 		return;
 	}
 	app.status = None;
+	let plain_or_ctrl = key.modifiers.is_empty() || key.modifiers == KeyModifiers::CONTROL;
 	match key.code {
-		KeyCode::Esc => app.screen = if app.group_page.picker { Screen::Edit } else { Screen::Index },
+		KeyCode::Esc => {
+			if let Some(id) = app.group_page.moving.take() {
+				refresh_rows(app, Some(id));
+			} else {
+				app.screen = if app.group_page.picker { Screen::Edit } else { Screen::Index };
+			}
+		}
 		KeyCode::Up => app.group_page.list.select(Some(row.saturating_sub(1))),
 		KeyCode::Down => app.group_page.list.select(Some((row + 1).min(app.group_page.rows.len()))),
 		KeyCode::Home => app.group_page.list.select(Some(0)),
 		KeyCode::End => app.group_page.list.select(Some(app.group_page.rows.len())),
 		KeyCode::Enter => select(app, group),
-		KeyCode::Char('n') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+		KeyCode::Char('m') if key.modifiers.is_empty() && !app.group_page.picker && app.group_page.moving.is_none() => {
+			if let (Some(id), Some(db)) = (group, &app.kdbx) {
+				if db.recycle_bin.is_some_and(|bin| db.group_is_within(bin, id)) {
+					app.status = Some("The Recycle Bin must stay in place".into());
+				} else {
+					let parent = app.groups.iter().find(|g| g.id == id).and_then(|g| g.parent);
+					app.group_page.moving = Some(id);
+					refresh_rows(app, parent);
+				}
+			}
+		}
+		KeyCode::Char('n') if plain_or_ctrl && app.group_page.moving.is_none() => {
 			app.group_page.name = Some((false, FieldEditor::with_text("")));
 		}
-		KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) && !app.group_page.picker => {
+		KeyCode::Char('r') if plain_or_ctrl && !app.group_page.picker && app.group_page.moving.is_none() => {
 			if let Some(group) = app.groups.iter().find(|candidate| Some(candidate.id) == group) {
 				app.group_page.name = Some((true, FieldEditor::with_text(group.name.clone())));
 			}
 		}
-		KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) && !app.group_page.picker => {
-			if let (Some(group), Some(db)) = (group, &app.kdbx) {
-				app.group_page.delete = Some((group, db.recycle_bin_enabled));
+		KeyCode::Char('d') if plain_or_ctrl && !app.group_page.picker && app.group_page.moving.is_none() => {
+			if let Some(group) = group {
+				request_delete(app, group);
 			}
 		}
 		_ => {}
@@ -166,6 +212,18 @@ pub(crate) fn process_pending(app: &mut App) {
 	let Some(operation) = app.group_page.pending.take() else { return };
 	let mut selected = None;
 	let result = match operation {
+		GroupSave::Move { id, destination } => {
+			let result = persist_change(app, |db| {
+				let destination = destination.unwrap_or_else(|| db.root().id());
+				anyhow::ensure!(db.move_group(id, destination), "Group could not be moved");
+				Ok(())
+			});
+			if result.is_ok() {
+				app.group_page.moving = None;
+				selected = Some(id);
+			}
+			result.map(|()| "Group moved")
+		}
 		GroupSave::Delete { id, use_bin, in_bin } => {
 			let moved = use_bin && !in_bin;
 			let result = persist_change(app, |db| {
@@ -232,16 +290,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 		} else if in_bin {
 			"Permanently delete group and contents?  [y] Confirm  [Esc] Cancel".into()
 		} else if use_bin {
-			"Move group and contents to Recycle Bin ([r] Toggle)?  [y] Confirm  [Esc] Cancel".into()
+			"Move group and contents to Recycle Bin ([t] Toggle)?  [y] Confirm  [Esc] Cancel".into()
 		} else {
-			"Permanently ([r] Toggle) delete group and contents?  [y] Confirm  [Esc] Cancel".into()
+			"Permanently ([t] Toggle) delete group and contents?  [y] Confirm  [Esc] Cancel".into()
 		}
 	} else if app.group_page.name.is_some() {
 		"[Enter] Save  [Esc] Cancel".into()
+	} else if let Some(id) = app.group_page.moving {
+		let group = app.groups.iter().find(|group| group.id == id);
+		let name = group.map_or("", |group| group.name.as_str());
+		let parent = path(app, group.and_then(|group| group.parent));
+		format!("Move {name} from {parent}  [Enter] Choose destination  [Esc] Cancel")
 	} else if app.group_page.picker {
-		"[Enter] Select  [^n] Add group  [Esc] Cancel".into()
+		"[Enter] Select  [n] New  [Esc] Cancel".into()
 	} else {
-		"[Enter] Select  [^n] Add group  [^r] Rename  [^d] Delete  [Esc] Back".into()
+		"[Enter] Select  [n] New  [r] Rename  [m] Move  [d] Delete  [Esc] Back".into()
 	};
 	let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(frame.area());
 	let mut rows: Vec<_> = std::iter::once("/".to_string()).chain(app.group_page.rows.iter().map(|&id| path(app, Some(id)))).collect();
@@ -333,13 +396,14 @@ mod tests {
 		app.db_key = Some(key);
 		app.config.default_database = Some(path.clone());
 		app.refresh_filter();
-		assert_eq!(app.filtered.len(), 1);
+		assert!(app.filtered.is_empty());
 
-		open(&mut app, false);
-		handle(&mut app, KeyEvent::from(KeyCode::Down));
-		handle(&mut app, KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+		app.screen = Screen::Index;
+		crate::app::handle_key(&mut app, KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+		assert!(app.screen == Screen::Groups);
+		assert_eq!(app.group_page.list.selected(), Some(1));
 		assert_eq!(app.group_page.delete, Some((id, false)));
-		handle(&mut app, KeyEvent::from(KeyCode::Char('r')));
+		handle(&mut app, KeyEvent::from(KeyCode::Char('t')));
 		handle(&mut app, KeyEvent::from(KeyCode::Char('y')));
 		assert_eq!(app.status.as_deref(), Some("Deleting group..."));
 		process_pending(&mut app);
@@ -352,7 +416,7 @@ mod tests {
 
 		open(&mut app, false);
 		handle(&mut app, KeyEvent::from(KeyCode::Down));
-		handle(&mut app, KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+		handle(&mut app, KeyEvent::from(KeyCode::Char('d')));
 		assert_eq!(app.group_page.delete, Some((bin, true)));
 		handle(&mut app, KeyEvent::from(KeyCode::Char('y')));
 		assert_eq!(app.status.as_deref(), Some("Deleting group..."));
@@ -362,7 +426,7 @@ mod tests {
 		assert_eq!(db.recycle_bin, None);
 
 		// Add below the root, then rename the selected child without leaving Groups.
-		handle(&mut app, KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL));
+		handle(&mut app, KeyEvent::from(KeyCode::Char('n')));
 		for ch in "Work".chars() {
 			handle(&mut app, KeyEvent::from(KeyCode::Char(ch)));
 		}
@@ -373,7 +437,7 @@ mod tests {
 		assert_eq!(app.group_page.list.selected(), Some(1));
 		let child = app.group_page.rows[0];
 
-		handle(&mut app, KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+		handle(&mut app, KeyEvent::from(KeyCode::Char('r')));
 		handle(&mut app, KeyEvent::from(KeyCode::End));
 		handle(&mut app, KeyEvent::from(KeyCode::Char('2')));
 		handle(&mut app, KeyEvent::from(KeyCode::Enter));
@@ -384,5 +448,22 @@ mod tests {
 		handle(&mut app, KeyEvent::from(KeyCode::Enter));
 		assert!(app.screen == Screen::Index);
 		assert_eq!(app.group, Some(child));
+
+		let db = app.kdbx.as_mut().unwrap();
+		let descendant = db.group_mut(child).unwrap().add_group().id();
+		let destination = db.root_mut().add_group().id();
+		app.refresh_filter();
+		open(&mut app, false);
+		handle(&mut app, KeyEvent::from(KeyCode::Char('m')));
+		assert!(!app.group_page.rows.contains(&child));
+		assert!(!app.group_page.rows.contains(&descendant));
+		handle(&mut app, KeyEvent::from(KeyCode::Down));
+		handle(&mut app, KeyEvent::from(KeyCode::Enter));
+		assert_eq!(app.status.as_deref(), Some("Moving group..."));
+		process_pending(&mut app);
+		assert!(app.screen == Screen::Groups);
+		let (db, _, _) = crate::db::unlock_database(&path, &password, None).unwrap();
+		assert_eq!(db.group(destination).unwrap().group_ids().next(), Some(child));
+		assert!(db.group_is_within(descendant, child));
 	}
 }
