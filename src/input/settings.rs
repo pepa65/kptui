@@ -12,20 +12,21 @@ use crate::input::{secret_pop, secret_push};
 use crate::theme::load_theme;
 use crate::util::expand_tilde;
 
-pub const UNLOCKED_ROW_COUNT: usize = 11;
-pub const LOCKED_ROW_COUNT: usize = 7;
+pub const UNLOCKED_ROW_COUNT: usize = 12;
+pub const LOCKED_ROW_COUNT: usize = 8;
 
 pub const DATABASE_ROW: usize = 0;
 pub const KEYFILE_ROW: usize = 1;
 pub const ITERATIONS_ROW: usize = 2;
 pub const MEMORY_ROW: usize = 3;
 pub const AUTO_EXIT_ROW: usize = 4;
-pub const THEME_ROW: usize = 6;
+pub const SHOW_ROW: usize = 6;
+pub const THEME_ROW: usize = 7;
 pub const TMUX_CLEAR_ROW: usize = 5;
-pub const FORMAT_ROW: usize = 7;
-pub const CHANGE_PASSWORD_ROW: usize = 8;
-pub const IMPORT_ROW: usize = 9;
-pub const EXPORT_ROW: usize = 10;
+pub const FORMAT_ROW: usize = 8;
+pub const CHANGE_PASSWORD_ROW: usize = 9;
+pub const IMPORT_ROW: usize = 10;
+pub const EXPORT_ROW: usize = 11;
 
 pub(crate) fn setting_key(row: usize) -> Option<&'static str> {
 	match row {
@@ -35,6 +36,7 @@ pub(crate) fn setting_key(row: usize) -> Option<&'static str> {
 		MEMORY_ROW => Some("kdf_memory"),
 		AUTO_EXIT_ROW => Some("auto_exit"),
 		THEME_ROW => Some("theme"),
+		SHOW_ROW => Some("hide_fields"),
 		TMUX_CLEAR_ROW => Some("clear_tmux"),
 		_ => None,
 	}
@@ -115,6 +117,31 @@ pub fn handle_settings_input(app: &mut App, key: KeyEvent) {
 	if app.editing_field {
 		handle_field_input(app, key);
 		return;
+	}
+
+	if app.settings_state.selected() == Some(SHOW_ROW) {
+		let fields = &crate::config::ENTRY_FIELDS;
+		match key.code {
+			KeyCode::Left => {
+				app.show_field_cursor = (app.show_field_cursor + fields.len() - 1) % fields.len();
+				return;
+			}
+			KeyCode::Right => {
+				app.show_field_cursor = (app.show_field_cursor + 1) % fields.len();
+				return;
+			}
+			KeyCode::Enter => {
+				let field = fields[app.show_field_cursor].0;
+				if app.config.hide_fields.contains(&field) {
+					app.config.hide_fields.retain(|&shown| shown != field);
+				} else {
+					app.config.hide_fields.push(field);
+				}
+				save_setting(app, "hide_fields");
+				return;
+			}
+			_ => {}
+		}
 	}
 
 	match key.code {
@@ -1003,16 +1030,33 @@ fn settings_rows_are_contiguous() {
 	assert_eq!(DATABASE_ROW, 0);
 	assert_eq!(KEYFILE_ROW, 1);
 	assert_eq!(TMUX_CLEAR_ROW, 5);
-	assert_eq!(FORMAT_ROW, 7);
+	assert_eq!(FORMAT_ROW, 8);
 	assert_eq!(ITERATIONS_ROW, 2);
 	assert_eq!(MEMORY_ROW, 3);
 	assert_eq!(AUTO_EXIT_ROW, 4);
-	assert_eq!(THEME_ROW, 6);
-	assert_eq!(CHANGE_PASSWORD_ROW, 8);
-	assert_eq!(IMPORT_ROW, 9);
-	assert_eq!(EXPORT_ROW, 10);
-	assert_eq!(UNLOCKED_ROW_COUNT, 11);
-	assert_eq!(LOCKED_ROW_COUNT, 7);
+	assert_eq!(THEME_ROW, 7);
+	assert_eq!(CHANGE_PASSWORD_ROW, 9);
+	assert_eq!(IMPORT_ROW, 10);
+	assert_eq!(EXPORT_ROW, 11);
+	assert_eq!(UNLOCKED_ROW_COUNT, 12);
+	assert_eq!(LOCKED_ROW_COUNT, 8);
+}
+
+#[test]
+fn hide_fields_toggle_persists_and_new_entry_keeps_name() {
+	let mut app = crate::app::start(false, zeroize::Zeroizing::new(String::new()));
+	app.settings_state.select(Some(SHOW_ROW));
+	handle_settings_input(&mut app, KeyEvent::from(KeyCode::Enter));
+	handle_settings_input(&mut app, KeyEvent::from(KeyCode::Right));
+	handle_settings_input(&mut app, KeyEvent::from(KeyCode::Enter));
+	let config = crate::config::load_config().unwrap();
+	assert!(config.hide_fields.contains(&crate::config::EntryField::Name));
+	assert!(config.hide_fields.contains(&crate::config::EntryField::Group));
+	assert!(app.entry_field_visible(0));
+	assert!(!app.entry_field_visible(1));
+	app.edit_target = Some(0);
+	assert!(!app.entry_field_visible(0));
+	assert_eq!(app.visible_entry_fields().next(), Some(2));
 }
 
 #[cfg(test)]
@@ -1073,7 +1117,7 @@ mod format_selection_tests {
 		for row in 0..LOCKED_ROW_COUNT {
 			assert_eq!(
 				settings_row(&app, row),
-				[DATABASE_ROW, KEYFILE_ROW, ITERATIONS_ROW, MEMORY_ROW, AUTO_EXIT_ROW, TMUX_CLEAR_ROW, THEME_ROW][row]
+				[DATABASE_ROW, KEYFILE_ROW, ITERATIONS_ROW, MEMORY_ROW, AUTO_EXIT_ROW, TMUX_CLEAR_ROW, SHOW_ROW, THEME_ROW][row]
 			);
 		}
 		app.settings_state.select(Some(2));

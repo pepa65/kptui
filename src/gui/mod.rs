@@ -304,23 +304,23 @@ impl Session {
 				self.readonly_press = None;
 				self.redraw |= self.readonly_selection.take().is_some();
 				let (column, row) = self.viewport.grid_position(x, y);
-				let target = self
-					.viewport
-					.row_at(x, y)
-					.and_then(|row| field_at_position(GRID_AREA, self.app.slim_mode, self.app.tmux_copy(), column, row as u16))
-					.and_then(|(field, on_label)| {
-						if on_label {
-							self.app.edit_state.select(Some(field));
-							self.app.status = None;
-							self.redraw = true;
-							return Some(ReadonlyTarget::Label(field));
-						}
-						let (view, text) = readonly_view(GRID_AREA, &self.app, field, None)?;
-						let line = view.line_at(row)?;
-						let offset = view.offset_at(text, column, row, false)?;
-						self.readonly_selection = Some(ReadonlySelection { field, anchor: offset, end: offset });
-						Some(ReadonlyTarget::Line { field, start: line.start, end: line.end })
-					});
+				let target =
+					self.viewport
+						.row_at(x, y)
+						.and_then(|row| field_at_position(GRID_AREA, &self.app, column, row as u16))
+						.and_then(|(field, on_label)| {
+							if on_label {
+								self.app.edit_state.select(Some(field));
+								self.app.status = None;
+								self.redraw = true;
+								return Some(ReadonlyTarget::Label(field));
+							}
+							let (view, text) = readonly_view(GRID_AREA, &self.app, field, None)?;
+							let line = view.line_at(row)?;
+							let offset = view.offset_at(text, column, row, false)?;
+							self.readonly_selection = Some(ReadonlySelection { field, anchor: offset, end: offset });
+							Some(ReadonlyTarget::Line { field, start: line.start, end: line.end })
+						});
 				if let Some(target) = target {
 					self.app.last_activity = Instant::now();
 					self.readonly_press = Some(ReadonlyPress { target, time, origin: (x, y), moved: false });
@@ -644,7 +644,8 @@ mod tests {
 	#[test]
 	fn entry_hit_test_distinguishes_labels_and_values() {
 		let area = Rect::new(0, 0, GRID.width, GRID.height);
-		let hit = |column, row| field_at_position(area, false, false, column, row);
+		let mut app = crate::app::start(false, zeroize::Zeroizing::new(String::new()));
+		let hit = |column, row| field_at_position(area, &app, column, row);
 		assert_eq!(hit(0.0, 0), None);
 		for field in 0..6 {
 			assert_eq!(hit(0.0, field as u16 + 1), Some((field, true)));
@@ -655,6 +656,16 @@ mod tests {
 		assert_eq!(hit(0.0, 8), Some((6, false)));
 		assert_eq!(hit(0.0, GRID.height - 2), Some((6, false)));
 		assert_eq!(hit(0.0, GRID.height - 1), None);
+
+		app.edit_target = Some(0);
+		app.config.hide_fields = crate::config::ENTRY_FIELDS
+			.iter()
+			.map(|&(field, _)| field)
+			.filter(|field| !matches!(field, crate::config::EntryField::User | crate::config::EntryField::Notes))
+			.collect();
+		assert_eq!(field_at_position(area, &app, 0.0, 1), Some((2, true)));
+		assert_eq!(field_at_position(area, &app, 0.0, 2), Some((6, true)));
+		assert_eq!(field_at_position(area, &app, 20.0, 3), Some((6, false)));
 	}
 
 	#[test]

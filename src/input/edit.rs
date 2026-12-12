@@ -8,7 +8,7 @@ use crate::input::command::preview_entry;
 use crate::input::fieldedit::{EditAction, FieldEditor};
 use std::time::Instant;
 
-const FIELD_COUNT: usize = 7;
+const FIELD_COUNT: usize = crate::config::ENTRY_FIELDS.len();
 const GROUP_INDEX: usize = 1;
 const NAME_INDEX: usize = 0;
 const USER_INDEX: usize = 2;
@@ -66,7 +66,7 @@ pub fn handle_edit_input(app: &mut App, key: KeyEvent) {
 }
 
 fn copy_selected_field(app: &mut App) {
-	let selected = app.edit_state.selected().unwrap_or(0);
+	let Some(selected) = app.edit_state.selected().filter(|&field| app.entry_field_visible(field)) else { return };
 	let Some(entry) = app.edit_entry.as_ref() else { return };
 	if selected == TOTP_INDEX && app.totp_cache.as_ref().is_none_or(|cache| cache.expires <= Instant::now()) {
 		app.totp_cache =
@@ -92,13 +92,19 @@ fn copy_selected_field(app: &mut App) {
 }
 
 fn move_selection(app: &mut App, delta: i32) {
-	let current = app.edit_state.selected().unwrap_or(0) as i32;
-	let next = (current + delta).rem_euclid(FIELD_COUNT as i32) as usize;
-	app.edit_state.select(Some(next));
+	let current = app.edit_state.selected();
+	let next = if let Some(current) = current {
+		(1..=FIELD_COUNT)
+			.map(|step| (current as i32 + delta * step as i32).rem_euclid(FIELD_COUNT as i32) as usize)
+			.find(|&field| app.entry_field_visible(field))
+	} else {
+		app.visible_entry_fields().next()
+	};
+	app.edit_state.select(next);
 }
 
 fn start_editing_field(app: &mut App) {
-	let selected = app.edit_state.selected().unwrap_or(0);
+	let Some(selected) = app.edit_state.selected().filter(|&field| app.entry_field_visible(field)) else { return };
 
 	let Some(entry) = app.edit_entry.as_ref() else {
 		return;

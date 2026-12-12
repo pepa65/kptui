@@ -11,7 +11,7 @@ use ratatui::{
 use super::edit::EditView;
 use crate::app::{App, ExportStep, ImportStep};
 use crate::input::fieldedit::FieldEditor;
-use crate::input::settings::{AUTO_EXIT_ROW, LOCKED_ROW_COUNT, TMUX_CLEAR_ROW, UNLOCKED_ROW_COUNT, format_save_target, setting_key, settings_row};
+use crate::input::settings::{AUTO_EXIT_ROW, LOCKED_ROW_COUNT, SHOW_ROW, TMUX_CLEAR_ROW, UNLOCKED_ROW_COUNT, format_save_target, setting_key, settings_row};
 use crate::util::wrap_help_items;
 use unicode_width::UnicodeWidthStr;
 
@@ -71,6 +71,8 @@ fn draw_main_settings(frame: &mut Frame, app: &mut App) {
 
 	let help_items = if editing_field {
 		field_help_items(app.slim_mode)
+	} else if selected == SHOW_ROW && !app.config.is_recovering() {
+		&["[Left/Right] Field", "[Enter] Toggle", "[Up/Down] Settings"]
 	} else if app.config.is_recovering() {
 		&["[Enter] Correct setting", "[Esc] Quit"]
 	} else {
@@ -100,6 +102,7 @@ fn draw_main_settings(frame: &mut Frame, app: &mut App) {
 		"KDF memory (MiB)",
 		"Auto-exit (seconds)",
 		"Clear-tmux (seconds) [0: disabled]",
+		"Show",
 		"Theme",
 		format_label.as_str(),
 		"Change master password",
@@ -124,6 +127,7 @@ fn draw_main_settings(frame: &mut Frame, app: &mut App) {
 		Span::styled((app.config.kdf_memory as f64 / crate::config::MIB as f64).to_string(), normal),
 		Span::styled(app.config.auto_exit.as_secs().to_string(), normal),
 		Span::styled(app.config.clear_tmux.as_secs().to_string(), normal),
+		Span::raw(""),
 		theme_value,
 		Span::styled("([Enter] to save)", warning),
 		Span::styled("([Enter] to change)", warning),
@@ -133,6 +137,37 @@ fn draw_main_settings(frame: &mut Frame, app: &mut App) {
 	let row_count = if app.login_settings { LOCKED_ROW_COUNT } else { UNLOCKED_ROW_COUNT };
 	let items = labels.into_iter().zip(values).enumerate().take(row_count).map(|(row, (label, value))| {
 		let style = if selected == row { editing_style } else { label_style };
+		if row == SHOW_ROW && !app.config.field_invalid("hide_fields") {
+			let mut lines = Vec::new();
+			let mut spans = vec![Span::styled(label, style), Span::styled(": ", normal)];
+			let mut width = 6;
+			let available = usize::from(full_area.width);
+			for (index, &(field, name)) in crate::config::ENTRY_FIELDS.iter().enumerate() {
+				let gap = usize::from(index != 0);
+				if width + gap + name.len() > available && !spans.is_empty() {
+					lines.push(Line::from(std::mem::take(&mut spans)));
+					width = 0;
+				}
+				if width > 0 && index != 0 {
+					spans.push(Span::raw(" "));
+					width += 1;
+				}
+				let mut field_style = if !app.config.hide_fields.contains(&field) { editing_style } else { normal };
+				if selected == SHOW_ROW && index == app.show_field_cursor {
+					field_style = field_style.add_modifier(ratatui::style::Modifier::UNDERLINED);
+					field_style = if !app.config.hide_fields.contains(&field) {
+						field_style.bg(theme.accent).fg(theme.border)
+					} else {
+						field_style.fg(theme.accent)
+					};
+				}
+				spans.push(Span::styled(name, field_style));
+				width += name.len();
+			}
+			lines.push(Line::from(spans));
+			return ListItem::new(lines);
+		}
+
 		let value = if setting_key(row).is_some_and(|key| app.config.field_invalid(key)) {
 			Span::styled("(invalid, [Enter] to correct)", warning)
 		} else {

@@ -40,7 +40,8 @@ pub fn preview_entry(app: &mut App) {
 	app.edit_entry = Some(entry.clone());
 	app.edit_original = Some(entry.clone());
 	app.edit_target = Some(entry_idx);
-	app.edit_state.select(Some(0));
+	let first = app.visible_entry_fields().next();
+	app.edit_state.select(first);
 	app.confirm_delete = false;
 	app.confirm_exit = false;
 	app.show_password = false;

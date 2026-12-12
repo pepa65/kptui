@@ -47,6 +47,28 @@ pub(crate) struct Recovery {
 	invalid: Vec<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryField {
+	Name,
+	Group,
+	User,
+	Password,
+	Url,
+	Totp,
+	Notes,
+}
+
+pub const ENTRY_FIELDS: [(EntryField, &str); 7] = [
+	(EntryField::Name, "Name"),
+	(EntryField::Group, "Group"),
+	(EntryField::User, "User"),
+	(EntryField::Password, "Password"),
+	(EntryField::Url, "URL"),
+	(EntryField::Totp, "TOTP"),
+	(EntryField::Notes, "Notes"),
+];
+
 pub struct Config {
 	pub default_database: Option<PathBuf>,
 	pub keyfile: Option<PathBuf>,
@@ -54,6 +76,7 @@ pub struct Config {
 	pub kdf_memory: u64,
 	pub auto_exit: Duration,
 	pub theme: Option<String>,
+	pub hide_fields: Vec<EntryField>,
 	pub(crate) recovery: Option<Recovery>,
 	pub clear_tmux: Duration,
 }
@@ -67,6 +90,7 @@ impl Default for Config {
 			kdf_memory: DEFAULT_KDF_MEMORY,
 			auto_exit: Duration::from_secs(AUTO_EXIT),
 			theme: None,
+			hide_fields: Vec::new(),
 			recovery: None,
 			clear_tmux: Duration::ZERO,
 		}
@@ -82,6 +106,7 @@ struct ConfigFile {
 	kdf_memory: Option<KdfMemoryValue>,
 	auto_exit: Option<u64>,
 	theme: Option<String>,
+	hide_fields: Option<Vec<EntryField>>,
 	clear_tmux: Option<u64>,
 }
 
@@ -141,9 +166,19 @@ fn parse_config(text: &str) -> anyhow::Result<Config> {
 		kdf_memory: raw.kdf_memory.map(KdfMemoryValue::into_bytes).transpose()?.unwrap_or(defaults.kdf_memory),
 		auto_exit: raw.auto_exit.map(Duration::from_secs).unwrap_or(defaults.auto_exit),
 		theme: raw.theme,
+		hide_fields: raw.hide_fields.unwrap_or_default(),
 		recovery: None,
 		clear_tmux: Duration::from_secs(raw.clear_tmux.unwrap_or(0)),
 	})
+}
+
+#[test]
+fn hide_fields_round_trips_on_one_line() {
+	let config = parse_config(r#"hide_fields = ["password", "url"]"#).unwrap();
+	let text = serialize_config(&config).unwrap();
+	assert!(text.lines().any(|line| line == r#"hide_fields = ["password", "url"]"#));
+	assert!(parse_config(&text).unwrap().hide_fields == config.hide_fields);
+	assert!(parse_config("hide_fields = []").unwrap().hide_fields.is_empty());
 }
 
 #[derive(Serialize)]
@@ -154,6 +189,7 @@ struct ConfigFileOut<'a> {
 	kdf_memory: KdfMemoryValue,
 	auto_exit: u64,
 	theme: Option<&'a str>,
+	hide_fields: &'a [EntryField],
 	clear_tmux: u64,
 }
 
@@ -209,13 +245,24 @@ fn serialize_config(config: &Config) -> anyhow::Result<String> {
 		},
 		auto_exit: config.auto_exit.as_secs(),
 		theme: config.theme.as_deref(),
+		hide_fields: &config.hide_fields,
 		clear_tmux: config.clear_tmux.as_secs(),
 	};
 
-	toml::to_string_pretty(&out).context("couldn't serialize config")
+	toml::to_string(&out).context("couldn't serialize config")
 }
 
-const CONFIG_KEYS: &[&str] = &["database", "default_database", "keyfile", "kdf_iterations", "kdf_memory", "auto_exit", "theme", "clear_tmux"];
+const CONFIG_KEYS: &[&str] = &[
+	"database",
+	"default_database",
+	"keyfile",
+	"kdf_iterations",
+	"kdf_memory",
+	"auto_exit",
+	"theme",
+	"clear_tmux",
+	"hide_fields",
+];
 
 impl Config {
 	pub fn is_recovering(&self) -> bool {
@@ -276,7 +323,7 @@ pub fn repair_config_field(config: &mut Config, key: &str) -> anyhow::Result<Opt
 		recovery.table.insert(key.to_string(), value.clone());
 	}
 	recovery.invalid.retain(|bad| bad != key && !(key == "database" && bad == "default_database"));
-	let text = toml::to_string_pretty(&recovery.table)?;
+	let text = toml::to_string(&recovery.table)?;
 	if parse_config(&text).is_err() {
 		return Ok(None);
 	}

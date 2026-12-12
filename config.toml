@@ -16,5 +16,8 @@ auto_exit = 0
 # Seconds to expiry of the tmux buffer after Ctrl-c on the Entry screen (0: disabled)
 clear_tmux = 0
 
+# Hide fields on the Entry screen: name, group, user, password, url, totp, notes
+hide_fields = []
+
 # Name of a theme installed in ~/.config/kptui/themes/
 theme = "default"

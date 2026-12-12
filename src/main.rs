@@ -43,7 +43,7 @@ enum TuiMode {
 impl TuiMode {
 	fn is_slim(&self, terminal_size: impl FnOnce() -> io::Result<ratatui::layout::Size>) -> bool {
 		match self {
-			Self::Auto => terminal_size().is_ok_and(|size| size.width < 44 || size.height < 24),
+			Self::Auto => terminal_size().is_ok_and(|size| size.width < 45 || size.height < 24),
 			Self::Full => false,
 			Self::Slim => true,
 		}
@@ -260,7 +260,7 @@ mod argument_tests {
 	fn auto_mode_uses_slim_below_either_dimension() {
 		use ratatui::layout::Size;
 
-		for (width, height, slim) in [(43, 24, true), (44, 23, true), (43, 23, true), (44, 24, false), (80, 30, false)] {
+		for (width, height, slim) in [(43, 24, true), (44, 23, true), (43, 23, true), (44, 24, true), (45, 24, false), (80, 30, false)] {
 			assert_eq!(TuiMode::Auto.is_slim(|| Ok(Size::new(width, height))), slim);
 		}
 		assert!(!TuiMode::Auto.is_slim(|| Err(io::Error::other("terminal size unavailable"))));

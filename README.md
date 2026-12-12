@@ -41,6 +41,7 @@
 * **TOTP codes**: Generates live 2FA codes (current and next, with countdown)
   from a stored seed and saves `otpauth://` URI.
   - Editable as: `SECRET [DIGITS [PERIOD]]` (`PERIOD` defaults to `30`, and `DIGITS` to `6`)
+* **Hidden fields**: Fields can be configured (in the Config) to not show on the Entry screen.
 * **Auto-exit**: The whole app can close itself automatically after a set period of inactivity
   in seconds (`0`: stays open indefinitely).
 * **Themeable**: Ships with a range of themes and supports custom themes.
@@ -144,7 +145,7 @@ It will be installed in `~/.cargo/bin/` which will need to be added to `PATH`!
   - If a keyfile is required, that can also be set in the Config screen with `Ctrl-c` in the Login screen.
   - Alternative configfiles can be initiated/selected from the commandline: `kptui new` creates (or uses)
    `~/.config/kptui/new.toml`
-* By default, `kptui` starts in Slim mode if the terminal is narrower than 44 columns or shorter than 24 rows.
+* By default, `kptui` starts in Slim mode if the terminal is narrower than 45 columns or shorter than 24 rows.
   This is a startup threshold, not a minimum size. Resizing does not switch modes.
 * Use `kptui tui` to force the full interface or `kptui slim` to force Slim mode.
   Some text, including login hints, can be clipped in small terminals even in Slim mode.

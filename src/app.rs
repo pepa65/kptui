@@ -131,6 +131,7 @@ pub struct App {
 
 	pub available_themes: Vec<String>,
 	pub settings_state: ListState,
+	pub show_field_cursor: usize,
 	pub choosing_theme: bool,
 	pub theme_state: ListState,
 
@@ -169,6 +170,16 @@ impl App {
 		let db = self.kdbx.as_ref()?;
 		let bin = db.recycle_bin?;
 		db.group_is_within(self.group?, bin).then_some((db, bin))
+	}
+
+	pub fn entry_field_visible(&self, field: usize) -> bool {
+		crate::config::ENTRY_FIELDS
+			.get(field)
+			.is_some_and(|&(field, _)| (field == crate::config::EntryField::Name && self.edit_target.is_none()) || !self.config.hide_fields.contains(&field))
+	}
+
+	pub fn visible_entry_fields(&self) -> impl Iterator<Item = usize> + '_ {
+		(0..crate::config::ENTRY_FIELDS.len()).filter(|&field| self.entry_field_visible(field))
 	}
 
 	fn compute_filtered(&self) -> Vec<usize> {
@@ -293,6 +304,7 @@ pub fn try_start(slim_mode: bool, password: Zeroizing<String>) -> anyhow::Result
 		config,
 		available_themes: Vec::new(),
 		settings_state: ListState::default(),
+		show_field_cursor: 0,
 		choosing_theme: false,
 		theme_state: ListState::default(),
 		changing_password: false,
