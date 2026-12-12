@@ -220,7 +220,7 @@ pub(crate) fn readonly_view<'a>(area: Rect, app: &'a App, field: usize, selectio
 	let inner = body.inner(Margin { horizontal: 0, vertical: 1 });
 	let view = if field == NOTES_INDEX {
 		let area = notes_area(body, inner);
-		let ranges = wrap_ranges(text, area.width.saturating_sub(1) as usize);
+		let ranges = wrap_at_edge(text, usize::from(area.width));
 		let height = usize::from(area.height);
 		let scroll = app.field_editor_scroll.min(ranges.len().saturating_sub(height));
 		EditView::new(area, ranges.into_iter().skip(scroll).take(height), text, selection)
@@ -328,7 +328,7 @@ pub(crate) fn draw_edit_with_terminal_notes(frame: &mut Frame, app: &mut App, te
 	let native_notes = terminal_notes.is_some() && notes_area.x == 0 && notes_area.right() == full_area.right();
 	let notes_ranges = if notes.is_empty() {
 		Vec::new()
-	} else if native_notes && !(editing_field && selected == NOTES_INDEX) {
+	} else if !(editing_field && selected == NOTES_INDEX) {
 		wrap_at_edge(notes, usize::from(notes_area.width))
 	} else {
 		wrap_ranges(notes, notes_width)
