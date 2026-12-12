@@ -47,7 +47,7 @@ pub(crate) struct Recovery {
 	invalid: Vec<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryField {
 	Name,
@@ -59,6 +59,17 @@ pub enum EntryField {
 	Notes,
 }
 
+impl<'de> Deserialize<'de> for EntryField {
+	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let name = String::deserialize(deserializer)?;
+		ENTRY_FIELDS
+			.iter()
+			.find(|(_, label)| label.eq_ignore_ascii_case(&name))
+			.map(|&(field, _)| field)
+			.ok_or_else(|| serde::de::Error::custom(format!("unknown entry field: {name}")))
+	}
+}
+
 pub const ENTRY_FIELDS: [(EntryField, &str); 7] = [
 	(EntryField::Name, "Name"),
 	(EntryField::Group, "Group"),
@@ -68,6 +79,14 @@ pub const ENTRY_FIELDS: [(EntryField, &str); 7] = [
 	(EntryField::Totp, "TOTP"),
 	(EntryField::Notes, "Notes"),
 ];
+
+#[test]
+fn hide_fields_accepts_mixed_case_and_writes_lowercase() {
+	let config = parse_config(r#"hide_fields = ["PaSsWoRd", "URL", "notes"]"#).unwrap();
+	let text = serialize_config(&config).unwrap();
+	assert!(text.lines().any(|line| line == r#"hide_fields = ["password", "url", "notes"]"#));
+	assert!(parse_config(r#"hide_fields = ["UNKNOWN"]"#).is_err());
+}
 
 pub struct Config {
 	pub default_database: Option<PathBuf>,
@@ -174,9 +193,9 @@ fn parse_config(text: &str) -> anyhow::Result<Config> {
 
 #[test]
 fn hide_fields_round_trips_on_one_line() {
-	let config = parse_config(r#"hide_fields = ["password", "url"]"#).unwrap();
+	let config = parse_config("hide_fields = [\"password\", \"url\"]\ntheme = \"mako\"").unwrap();
 	let text = serialize_config(&config).unwrap();
-	assert!(text.lines().any(|line| line == r#"hide_fields = ["password", "url"]"#));
+	assert!(text.contains("hide_fields = [\"password\", \"url\"]\ntheme = \"mako\"\n"));
 	assert!(parse_config(&text).unwrap().hide_fields == config.hide_fields);
 	assert!(parse_config("hide_fields = []").unwrap().hide_fields.is_empty());
 }
@@ -188,8 +207,8 @@ struct ConfigFileOut<'a> {
 	kdf_iterations: u64,
 	kdf_memory: KdfMemoryValue,
 	auto_exit: u64,
-	theme: Option<&'a str>,
 	hide_fields: &'a [EntryField],
+	theme: Option<&'a str>,
 	clear_tmux: u64,
 }
 
@@ -244,8 +263,8 @@ fn serialize_config(config: &Config) -> anyhow::Result<String> {
 			KdfMemoryValue::Bytes(config.kdf_memory)
 		},
 		auto_exit: config.auto_exit.as_secs(),
-		theme: config.theme.as_deref(),
 		hide_fields: &config.hide_fields,
+		theme: config.theme.as_deref(),
 		clear_tmux: config.clear_tmux.as_secs(),
 	};
 
