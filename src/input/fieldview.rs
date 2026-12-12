@@ -7,20 +7,29 @@ use unicode_width::UnicodeWidthStr;
 /// Whitespace is preserved, nothing is copied, and every logical line
 /// (including blank ones) yields at least one range.
 pub fn wrap_ranges(text: &str, width: usize) -> Vec<Range<usize>> {
+	wrapped_ranges(text, width, true)
+}
+
+/// Wrap at the given column without preferring word boundaries.
+pub fn wrap_at_edge(text: &str, width: usize) -> Vec<Range<usize>> {
+	wrapped_ranges(text, width, false)
+}
+
+fn wrapped_ranges(text: &str, width: usize, word_wrap: bool) -> Vec<Range<usize>> {
 	let width = width.max(1);
 	let mut out = Vec::new();
 	let mut base = 0;
 
 	for raw in text.split('\n') {
 		let line = raw.strip_suffix('\r').unwrap_or(raw);
-		wrap_line(line, base, width, &mut out);
+		wrap_line(line, base, width, word_wrap, &mut out);
 		base += raw.len() + 1;
 	}
 
 	out
 }
 
-fn wrap_line(line: &str, base: usize, width: usize, out: &mut Vec<Range<usize>>) {
+fn wrap_line(line: &str, base: usize, width: usize, word_wrap: bool, out: &mut Vec<Range<usize>>) {
 	let mut start = 0;
 	let mut col = 0;
 	let mut last_break: Option<usize> = None;
@@ -44,7 +53,7 @@ fn wrap_line(line: &str, base: usize, width: usize, out: &mut Vec<Range<usize>>)
 		}
 
 		col += w;
-		if cluster.chars().all(char::is_whitespace) {
+		if word_wrap && cluster.chars().all(char::is_whitespace) {
 			last_break = Some(i + cluster.len());
 		}
 	}
@@ -77,6 +86,13 @@ mod tests {
 	#[test]
 	fn wraps_long_words_instead_of_clipping_them() {
 		assert_eq!(lines("averylongword", 5), ["avery", "longw", "ord"]);
+	}
+
+	#[test]
+	fn edge_wrap_uses_the_last_column_even_after_a_space() {
+		let text = "ab cdef\ngh";
+		let rows: Vec<_> = wrap_at_edge(text, 5).into_iter().map(|range| &text[range]).collect();
+		assert_eq!(rows, ["ab cd", "ef", "gh"]);
 	}
 
 	#[test]

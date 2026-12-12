@@ -13,7 +13,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, TotpCache};
 use crate::db::current_totp_code;
-use crate::input::fieldview::{cursor_position, wrap_ranges};
+use crate::input::fieldview::{cursor_position, wrap_at_edge, wrap_ranges};
 use crate::util::wrap_help_items;
 
 const NAME_INDEX: usize = 0;
@@ -263,7 +263,24 @@ fn compact_field<'a>(
 	ListItem::new(Line::from(line))
 }
 
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct TerminalNotes {
+	pub tails: Vec<(u16, u16)>,
+	pub wraps: Vec<(u16, Range<usize>)>,
+}
+
+impl TerminalNotes {
+	pub fn clear(&mut self) {
+		self.tails.clear();
+		self.wraps.clear();
+	}
+}
+
 pub fn draw_edit(frame: &mut Frame, app: &mut App) -> Option<EditView> {
+	draw_edit_with_terminal_notes(frame, app, None)
+}
+
+pub(crate) fn draw_edit_with_terminal_notes(frame: &mut Frame, app: &mut App, terminal_notes: Option<&mut TerminalNotes>) -> Option<EditView> {
 	let full_area = frame.area();
 	let entry = app.edit_entry.as_ref()?;
 	let mut edit_view = None;
@@ -308,7 +325,14 @@ pub fn draw_edit(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 	let notes_label_area = Rect { x: inner.x, y: notes_label_y, width: inner.width, height: 1 };
 	let notes_area = notes_area(list_area, inner);
 	let notes_width = notes_area.width.saturating_sub(1) as usize;
-	let notes_ranges = if notes.is_empty() { Vec::new() } else { wrap_ranges(notes, notes_width) };
+	let native_notes = terminal_notes.is_some() && notes_area.x == 0 && notes_area.right() == full_area.right();
+	let notes_ranges = if notes.is_empty() {
+		Vec::new()
+	} else if native_notes && !(editing_field && selected == NOTES_INDEX) {
+		wrap_at_edge(notes, usize::from(notes_area.width))
+	} else {
+		wrap_ranges(notes, notes_width)
+	};
 	let notes_lines: Vec<Line> = if notes.is_empty() {
 		vec![Line::from(Span::styled("(empty)", placeholder))]
 	} else {
@@ -434,6 +458,27 @@ pub fn draw_edit(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 		}
 	} else {
 		let visible_lines = notes_lines.into_iter().skip(app.field_editor_scroll).take(notes_area.height as usize).collect::<Vec<_>>();
+		if native_notes && let Some(layout) = terminal_notes {
+			for (row, line) in visible_lines.iter().enumerate() {
+				let width = line.width();
+				if width < usize::from(notes_area.width) {
+					layout.tails.push((width as u16, notes_area.y + row as u16));
+				}
+			}
+
+			let mut visible = notes_ranges.iter().skip(app.field_editor_scroll).take(visible_lines.len()).enumerate().peekable();
+			while let Some((row, first)) = visible.next() {
+				let mut end = first.end;
+				while let Some((_, next)) = visible.next_if(|(_, next)| next.start == end) {
+					end = next.end;
+				}
+				let range = first.start..end;
+				// Only stream text with unambiguous cell widths and no terminal controls.
+				if range.len() > usize::from(notes_area.width) && notes[range.clone()].bytes().all(|b| (b' '..=b'~').contains(&b)) {
+					layout.wraps.push((notes_area.y + row as u16, range));
+				}
+			}
+		}
 		frame.render_widget(Paragraph::new(visible_lines), notes_area);
 	}
 	let help = if let Some(status) = &app.status {

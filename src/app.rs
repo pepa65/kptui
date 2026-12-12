@@ -1,13 +1,19 @@
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyEvent};
+use crossterm::{
+	cursor::{MoveTo, RestorePosition, SavePosition},
+	event::{self, Event, KeyEvent},
+	queue,
+	style::{Print, ResetColor, SetForegroundColor},
+	terminal::{Clear, ClearType},
+};
 use keepass::db::GroupId;
 use keepass::{Database, DatabaseKey};
 use ratatui::{
 	Frame, Terminal,
-	backend::CrosstermBackend,
+	backend::{CrosstermBackend, IntoCrossterm},
 	style::Style,
 	widgets::{Block, ListState, TableState},
 };
@@ -23,7 +29,7 @@ use crate::input::index::handle_index_input;
 use crate::input::login::{attempt_unlock, create_database_with_password, database_missing, handle_login_input, request_unlock};
 use crate::input::settings::handle_settings_input;
 use crate::theme::{Theme, load_theme};
-use crate::ui::edit::{EditView, draw_edit};
+use crate::ui::edit::{EditView, TerminalNotes, draw_edit, draw_edit_with_terminal_notes};
 use crate::ui::index::draw_index;
 use crate::ui::login::draw_login;
 use crate::ui::settings::draw_settings;
@@ -383,9 +389,20 @@ pub fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, slim_mode: boo
 	const TICK_RATE: Duration = Duration::from_millis(200);
 	let mut last_scroll = 0usize;
 	let mut last_len = 0usize;
+	let mut previous_notes = TerminalNotes::default();
+	let mut terminal_notes = TerminalNotes::default();
+	let mut previous_area = None;
 	loop {
+		terminal_notes.clear();
 		terminal.draw(|frame| {
-			draw(frame, &mut app);
+			if previous_area.replace(frame.area()) != Some(frame.area()) {
+				previous_notes.clear();
+			}
+			if app.screen == Screen::Edit {
+				draw_edit_with_terminal_notes(frame, &mut app, Some(&mut terminal_notes));
+			} else {
+				draw(frame, &mut app);
+			}
 		})?;
 		if app.screen != Screen::Edit {
 			last_scroll = 0;
@@ -397,10 +414,34 @@ pub fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, slim_mode: boo
 			last_len = cur_len;
 			if changed {
 				terminal.clear()?;
+				terminal_notes.clear();
+				previous_notes.clear();
 				terminal.draw(|frame| {
-					draw_edit(frame, &mut app);
+					draw_edit_with_terminal_notes(frame, &mut app, Some(&mut terminal_notes));
 				})?;
 			}
+		}
+		if terminal_notes != previous_notes {
+			if !terminal_notes.tails.is_empty() || !terminal_notes.wraps.is_empty() {
+				// Erase the screen padding so the terminal can omit it from a native copy.
+				let writer = terminal.backend_mut();
+				queue!(writer, SavePosition)?;
+				if let Some(entry) = &app.edit_entry
+					&& !terminal_notes.wraps.is_empty()
+				{
+					queue!(writer, SetForegroundColor(app.theme.text.into_crossterm()))?;
+					for (row, range) in &terminal_notes.wraps {
+						queue!(writer, MoveTo(0, *row), Print(&entry.notes[range.clone()]))?;
+					}
+					queue!(writer, ResetColor)?;
+				}
+				for &(x, y) in &terminal_notes.tails {
+					queue!(writer, MoveTo(x, y), Clear(ClearType::UntilNewLine))?;
+				}
+				queue!(writer, RestorePosition)?;
+				writer.flush()?;
+			}
+			std::mem::swap(&mut previous_notes, &mut terminal_notes);
 		}
 		if app.pending_unlock {
 			attempt_unlock(&mut app);
