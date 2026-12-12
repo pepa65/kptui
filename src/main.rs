@@ -29,8 +29,25 @@ enum Command {
 	Help,
 	Readme,
 	Version,
-	Tui(bool),
+	Tui(TuiMode),
 	Gui,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TuiMode {
+	Auto,
+	Full,
+	Slim,
+}
+
+impl TuiMode {
+	fn is_slim(&self, terminal_size: impl FnOnce() -> io::Result<ratatui::layout::Size>) -> bool {
+		match self {
+			Self::Auto => terminal_size().is_ok_and(|size| size.width < 44 || size.height < 24),
+			Self::Full => false,
+			Self::Slim => true,
+		}
+	}
 }
 
 fn read_stdin() -> io::Result<Zeroizing<String>> {
@@ -99,12 +116,12 @@ fn parse_args(args: &[String]) -> Result<(Command, Option<String>), String> {
 fn parse_command(args: &[String]) -> Result<Command, String> {
 	match args {
 		[] if BIN_NAME == "kpgui" => Ok(Command::Gui),
-		[] => Ok(Command::Tui(false)),
-		[arg] if matches!(arg.as_str(), "tui" | "--tui") => Ok(Command::Tui(false)),
+		[] => Ok(Command::Tui(TuiMode::Auto)),
+		[arg] if matches!(arg.as_str(), "tui" | "--tui") => Ok(Command::Tui(TuiMode::Full)),
 		[arg, ..] if matches!(arg.as_str(), "help" | "-h" | "--help") => Ok(Command::Help),
 		[arg, ..] if matches!(arg.as_str(), "readme" | "-r" | "--readme") => Ok(Command::Readme),
 		[arg, ..] if matches!(arg.as_str(), "version" | "-V" | "--version") => Ok(Command::Version),
-		[arg] if matches!(arg.as_str(), "slim" | "-s" | "--slim") => Ok(Command::Tui(true)),
+		[arg] if matches!(arg.as_str(), "slim" | "-s" | "--slim") => Ok(Command::Tui(TuiMode::Slim)),
 		[arg] if matches!(arg.as_str(), "gui" | "--gui") => Ok(Command::Gui),
 		_ => Err(format!("invalid argument(s): {}", args.join(" "))),
 	}
@@ -194,7 +211,7 @@ fn main() -> std::process::ExitCode {
 		}
 
 		Command::Gui => run_gui(false),
-		Command::Tui(slim) => {
+		Command::Tui(mode) => {
 			let password = match read_stdin() {
 				Ok(password) => password,
 				Err(err) => {
@@ -204,6 +221,7 @@ fn main() -> std::process::ExitCode {
 			};
 
 			let mut guard = TerminalGuard::new();
+			let slim = mode.is_slim(|| guard.terminal.size());
 			let result = app::run(&mut guard.terminal, slim, password);
 			drop(guard);
 			if let Err(err) = result {
@@ -239,8 +257,24 @@ mod argument_tests {
 	}
 
 	#[test]
+	fn auto_mode_uses_slim_below_either_dimension() {
+		use ratatui::layout::Size;
+
+		for (width, height, slim) in [(43, 24, true), (44, 23, true), (43, 23, true), (44, 24, false), (80, 30, false)] {
+			assert_eq!(TuiMode::Auto.is_slim(|| Ok(Size::new(width, height))), slim);
+		}
+		assert!(!TuiMode::Auto.is_slim(|| Err(io::Error::other("terminal size unavailable"))));
+	}
+
+	#[test]
+	fn explicit_modes_do_not_check_terminal_size() {
+		assert!(!TuiMode::Full.is_slim(|| panic!("unexpected size check")));
+		assert!(TuiMode::Slim.is_slim(|| panic!("unexpected size check")));
+	}
+
+	#[test]
 	fn subsequent_command_names_are_config_names() {
-		for (mode, command) in [("tui", Command::Tui(false)), ("slim", Command::Tui(true)), ("gui", Command::Gui)] {
+		for (mode, command) in [("tui", Command::Tui(TuiMode::Full)), ("slim", Command::Tui(TuiMode::Slim)), ("gui", Command::Gui)] {
 			for name in ["tui", "slim", "gui", "readme", "help", "version"] {
 				let (actual, filename) = parse(&[mode, name]).unwrap();
 				assert_eq!(actual, command);
@@ -255,10 +289,10 @@ mod argument_tests {
 	fn shorthand_adds_extension_and_preserves_commands() {
 		for name in ["work", "Work", "missing", "work.txt"] {
 			assert_eq!(parse(&[name]).unwrap().1, Some(format!("{name}.toml")));
-			assert_eq!(parse(&["slim", name]).unwrap(), (Command::Tui(true), Some(format!("{name}.toml"))));
+			assert_eq!(parse(&["slim", name]).unwrap(), (Command::Tui(TuiMode::Slim), Some(format!("{name}.toml"))));
 			assert!(parse(&[name, "slim"]).is_err());
 		}
-		assert_eq!(parse(&["tui"]).unwrap(), (Command::Tui(false), None));
+		assert_eq!(parse(&["tui"]).unwrap(), (Command::Tui(TuiMode::Full), None));
 		assert_eq!(parse(&["help"]).unwrap(), (Command::Help, None));
 		assert_eq!(parse(&["tui.toml"]).unwrap().1.as_deref(), Some("tui.toml"));
 		for args in [vec!["work", "Work"], vec!["work", "other.toml"], vec!["work.TOML"], vec!["../work"], vec!["--unknown"]] {
@@ -268,12 +302,12 @@ mod argument_tests {
 
 	#[test]
 	fn config_argument_preserves_default_mode_and_filename_case() {
-		let default = if BIN_NAME == "kpgui" { Command::Gui } else { Command::Tui(false) };
+		let default = if BIN_NAME == "kpgui" { Command::Gui } else { Command::Tui(TuiMode::Auto) };
 		assert_eq!(parse(&[]).unwrap(), (default, None));
 		for name in ["work.toml", "Work.toml"] {
-			let default = if BIN_NAME == "kpgui" { Command::Gui } else { Command::Tui(false) };
+			let default = if BIN_NAME == "kpgui" { Command::Gui } else { Command::Tui(TuiMode::Auto) };
 			assert_eq!(parse(&[name]).unwrap(), (default, Some(name.to_string())));
-			for (mode, command) in [("tui", Command::Tui(false)), ("slim", Command::Tui(true)), ("gui", Command::Gui)] {
+			for (mode, command) in [("tui", Command::Tui(TuiMode::Full)), ("slim", Command::Tui(TuiMode::Slim)), ("gui", Command::Gui)] {
 				assert_eq!(parse(&[mode, name]).unwrap(), (command, Some(name.to_string())));
 				assert!(parse(&[name, mode]).is_err());
 			}

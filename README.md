@@ -144,8 +144,10 @@ It will be installed in `~/.cargo/bin/` which will need to be added to `PATH`!
   - If a keyfile is required, that can also be set in the Config screen with `Ctrl-c` in the Login screen.
   - Alternative configfiles can be initiated/selected from the commandline: `kptui new` creates (or uses)
    `~/.config/kptui/new.toml`
-* The interface requires a terminal dimensions of at least 44 colums by 24 rows (but 24x12 is still functional).
-* Run in smaller terminals with: `kptui slim` (at least 27 columns by 10 rows required, but 19x11 is still functional).
+* By default, `kptui` starts in Slim mode if the terminal is narrower than 44 columns or shorter than 24 rows.
+  This is a startup threshold, not a minimum size. Resizing does not switch modes.
+* Use `kptui tui` to force the full interface or `kptui slim` to force Slim mode.
+  Some text, including login hints, can be clipped in small terminals even in Slim mode.
 * To show the version: `kptui version`
 * To show a short help: `kptui help`
 * A password can also be provided non-interactively:
