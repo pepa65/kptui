@@ -68,6 +68,15 @@ pub enum ExportStep {
 	Confirm,
 }
 
+/// What the attribute editor is changing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AttributeEdit {
+	/// The name of a new attribute (`None`), or of an existing one.
+	Name(Option<usize>),
+	/// The value of an attribute.
+	Value(usize),
+}
+
 pub struct TotpCache {
 	pub code: Zeroizing<String>,
 	pub next: Zeroizing<String>,
@@ -109,6 +118,14 @@ pub struct App {
 	pub pending_settings_save: Option<crate::input::settings::SettingsSave>,
 	pub confirm_delete: bool,
 	pub confirm_exit: bool,
+
+	/// The additional attributes of the open entry are shown.
+	pub attributes_open: bool,
+	pub attribute_state: ListState,
+	pub attribute_edit: Option<AttributeEdit>,
+	pub attribute_scroll: usize,
+	pub attribute_label_rows: Vec<(u16, usize)>,
+	pub confirm_attribute_delete: bool,
 	/// Whether the password of the open entry is shown (Control-R), instead of dots.
 	pub show_password: bool,
 	pub entries: Vec<Entry>,
@@ -338,6 +355,12 @@ pub fn try_start(slim_mode: bool, password: Zeroizing<String>) -> anyhow::Result
 		pending_settings_save: None,
 		confirm_delete: false,
 		confirm_exit: false,
+		attributes_open: false,
+		attribute_state: ListState::default(),
+		attribute_edit: None,
+		attribute_scroll: 0,
+		attribute_label_rows: Vec::new(),
+		confirm_attribute_delete: false,
 		show_password: false,
 		entries: Vec::new(),
 		filtered: Vec::new(),

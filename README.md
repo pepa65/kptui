@@ -38,6 +38,10 @@
   - Select the Recycle Bin group to browse its contents. Deleting this group permanently empties it.
 * **Hidden passwords**: In an entry, the password shows as dots until `Ctrl-r` shows it, and `Ctrl-r` hides it again.
   This works while editing the password too, and it's hidden again whenever an entry gets opened or closed.
+* **Attributes**: Open the Attributes row on an entry to view or modify its custom fields.
+  KDBX, CSV and kptui JSON import/export preserve attribute values and protection flags.
+  CSV adds an `attributes` column with a JSON array when there are attributes to export.
+  CSV and JSON contain the values in plaintext, including protected ones!
 * **TOTP codes**: Generates live 2FA codes (current and next, with countdown)
   from a stored seed and saves `otpauth://` URI.
   - Editable as: `SECRET [DIGITS [PERIOD]]` (`PERIOD` defaults to `30`, and `DIGITS` to `6`)
@@ -145,7 +149,7 @@ It will be installed in `~/.cargo/bin/` which will need to be added to `PATH`!
   - If a keyfile is required, that can also be set in the Config screen with `Ctrl-c` in the Login screen.
   - Alternative configfiles can be initiated/selected from the commandline: `kptui new` creates (or uses)
    `~/.config/kptui/new.toml`
-* By default, `kptui` starts in Slim mode if the terminal is narrower than 45 columns or shorter than 24 rows.
+* By default, `kptui` starts in Slim mode if the terminal is narrower than 56 columns or shorter than 24 rows.
   This is a startup threshold, not a minimum size. Resizing does not switch modes.
 * Use `kptui tui` to force the full interface or `kptui slim` to force Slim mode.
   Some text, including login hints, can be clipped in small terminals even in Slim mode.

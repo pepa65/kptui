@@ -250,10 +250,29 @@ impl Session {
 				self.edit_view = None;
 				self.readonly_selection = None;
 				let was_editing = self.app.editing_field;
+				let was_attributes = self.app.attributes_open;
 				app::handle_key(&mut self.app, key);
 				self.redraw = true;
-				if self.app.screen != Screen::Edit || was_editing != self.app.editing_field {
+				if self.app.screen != Screen::Edit || was_editing != self.app.editing_field || was_attributes != self.app.attributes_open {
 					return SelectionChange::Clear;
+				}
+			}
+			Input::Press { button: 1, x, y, time }
+				if self.app.screen == Screen::Edit && self.app.attributes_open && !self.app.editing_field && !self.app.confirm_attribute_delete =>
+			{
+				let index = self
+					.viewport
+					.row_at(x, y)
+					.and_then(|row| self.app.attribute_label_rows.iter().find(|&&(y, _)| usize::from(y) == row).map(|&(_, index)| index));
+				let open = double_click(&mut self.last_click, index.map(ClickTarget::Attribute), time);
+				if let Some(index) = index {
+					crate::input::attributes::select(&mut self.app, index);
+					self.app.last_activity = Instant::now();
+					self.app.status = None;
+					if open {
+						app::handle_key(&mut self.app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+					}
+					self.redraw = true;
 				}
 			}
 			Input::Press { button: 1, x, y, time } if self.app.screen == Screen::Groups => {
@@ -300,7 +319,9 @@ impl Session {
 				}
 				_ => self.last_click = None,
 			},
-			Input::Press { button: 1, x, y, time } if self.app.screen == Screen::Edit && !self.app.editing_field && !self.app.confirm_exit => {
+			Input::Press { button: 1, x, y, time }
+				if self.app.screen == Screen::Edit && !self.app.attributes_open && !self.app.editing_field && !self.app.confirm_exit =>
+			{
 				self.readonly_press = None;
 				self.redraw |= self.readonly_selection.take().is_some();
 				let (column, row) = self.viewport.grid_position(x, y);
@@ -437,6 +458,7 @@ impl ReadonlySelection {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClickTarget {
+	Attribute(usize),
 	Entry(usize),
 	Group(Option<keepass::db::GroupId>),
 	Readonly(ReadonlyTarget),
@@ -653,19 +675,20 @@ mod tests {
 		}
 		assert_eq!(hit(0.0, 7), Some((6, true)));
 		assert_eq!(hit(20.0, 7), Some((6, false)));
-		assert_eq!(hit(0.0, 8), Some((6, false)));
-		assert_eq!(hit(0.0, GRID.height - 2), Some((6, false)));
+		assert_eq!(hit(0.0, 8), Some((7, true)));
+		assert_eq!(hit(0.0, GRID.height - 2), Some((7, false)));
 		assert_eq!(hit(0.0, GRID.height - 1), None);
 
 		app.edit_target = Some(0);
 		app.config.hide_fields = crate::config::ENTRY_FIELDS
 			.iter()
 			.map(|&(field, _)| field)
-			.filter(|field| !matches!(field, crate::config::EntryField::User | crate::config::EntryField::Notes))
+			.filter(|field| !matches!(field, crate::config::EntryField::User | crate::config::EntryField::Attributes | crate::config::EntryField::Notes))
 			.collect();
 		assert_eq!(field_at_position(area, &app, 0.0, 1), Some((2, true)));
 		assert_eq!(field_at_position(area, &app, 0.0, 2), Some((6, true)));
-		assert_eq!(field_at_position(area, &app, 20.0, 3), Some((6, false)));
+		assert_eq!(field_at_position(area, &app, 0.0, 3), Some((7, true)));
+		assert_eq!(field_at_position(area, &app, 20.0, 3), Some((7, false)));
 	}
 
 	#[test]

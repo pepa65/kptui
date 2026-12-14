@@ -56,6 +56,7 @@ pub enum EntryField {
 	Password,
 	Url,
 	Totp,
+	Attributes,
 	Notes,
 }
 
@@ -70,21 +71,22 @@ impl<'de> Deserialize<'de> for EntryField {
 	}
 }
 
-pub const ENTRY_FIELDS: [(EntryField, &str); 7] = [
+pub const ENTRY_FIELDS: [(EntryField, &str); 8] = [
 	(EntryField::Name, "Name"),
 	(EntryField::Group, "Group"),
 	(EntryField::User, "User"),
 	(EntryField::Password, "Password"),
 	(EntryField::Url, "URL"),
 	(EntryField::Totp, "TOTP"),
+	(EntryField::Attributes, "Attributes"),
 	(EntryField::Notes, "Notes"),
 ];
 
 #[test]
 fn hide_fields_accepts_mixed_case_and_writes_lowercase() {
-	let config = parse_config(r#"hide_fields = ["PaSsWoRd", "URL", "notes"]"#).unwrap();
+	let config = parse_config(r#"hide_fields = ["PaSsWoRd", "URL", "AtTrIbUtEs", "notes"]"#).unwrap();
 	let text = serialize_config(&config).unwrap();
-	assert!(text.lines().any(|line| line == r#"hide_fields = ["password", "url", "notes"]"#));
+	assert!(text.lines().any(|line| line == r#"hide_fields = ["password", "url", "attributes", "notes"]"#));
 	assert!(parse_config(r#"hide_fields = ["UNKNOWN"]"#).is_err());
 }
 

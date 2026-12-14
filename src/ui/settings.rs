@@ -450,8 +450,8 @@ fn draw_export(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 			let overwrite = path.map(|p| p.exists()).unwrap_or(false);
 
 			match (plaintext, overwrite) {
-				(true, true) => "overwriting an existing file with all passwords in PLAINTEXT — [Enter] confirm",
-				(true, false) => "writing all passwords in PLAINTEXT to disk — [Enter] Confirm",
+				(true, true) => "overwriting an existing file with passwords and attributes in PLAINTEXT — [Enter] confirm",
+				(true, false) => "writing passwords and attributes in PLAINTEXT to disk — [Enter] Confirm",
 				(false, true) => "overwriting an existing file — [Enter] Confirm",
 				(false, false) => "[Enter] Confirm",
 			}

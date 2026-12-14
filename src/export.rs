@@ -1,11 +1,13 @@
 use std::fs::OpenOptions;
+use std::io::BufWriter;
 use std::io::Write;
 use std::path::Path;
 
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::db::Entry;
+use crate::db::{Attribute, Entry};
+use zeroize::Zeroizing;
 
 pub enum ExportFormat {
 	Kdbx,
@@ -38,17 +40,25 @@ pub fn export_csv(path: &Path, entries: &[Entry]) -> anyhow::Result<()> {
 
 	let mut writer = csv::WriterBuilder::new().from_writer(file);
 
-	writer.write_record(["name", "username", "password", "url", "totp", "notes"])?;
+	let include_attributes = entries.iter().any(|entry| !entry.attributes.is_empty());
+	let columns = ["name", "username", "password", "url", "totp", "notes"];
+	writer.write_record(columns.into_iter().chain(include_attributes.then_some("attributes")))?;
 
 	for entry in entries {
-		writer.write_record([
+		let record = [
 			entry.name.as_str(),
 			entry.user.as_str(),
 			entry.password.as_str(),
 			entry.url.as_str(),
 			entry.totp.as_str(),
 			entry.notes.as_str(),
-		])?;
+		];
+		if include_attributes {
+			let attributes = Zeroizing::new(serde_json::to_string(&entry.attributes).context("couldn't serialize attributes")?);
+			writer.write_record(record.into_iter().chain([attributes.as_str()]))?;
+		} else {
+			writer.write_record(record)?;
+		}
 	}
 
 	writer.flush().context("couldn't finish writing CSV")?;
@@ -64,15 +74,23 @@ struct ExportEntry<'a> {
 	url: &'a str,
 	totp: &'a str,
 	notes: &'a str,
+	#[serde(skip_serializing_if = "<[Attribute]>::is_empty")]
+	attributes: &'a [Attribute],
 }
 
 pub fn export_json(path: &Path, entries: &[Entry]) -> anyhow::Result<()> {
 	let out: Vec<ExportEntry> = entries
 		.iter()
-		.map(|e| ExportEntry { name: &e.name, username: &e.user, password: &e.password, url: &e.url, totp: &e.totp, notes: &e.notes })
+		.map(|e| ExportEntry {
+			name: &e.name,
+			username: &e.user,
+			password: &e.password,
+			url: &e.url,
+			totp: &e.totp,
+			notes: &e.notes,
+			attributes: &e.attributes,
+		})
 		.collect();
-
-	let json = serde_json::to_string_pretty(&out).context("couldn't serialize entries")?;
 
 	let mut options = OpenOptions::new();
 	options.write(true).create_new(true);
@@ -83,9 +101,10 @@ pub fn export_json(path: &Path, entries: &[Entry]) -> anyhow::Result<()> {
 		options.mode(0o600);
 	}
 
-	let mut file = options.open(path).with_context(|| format!("couldn't create {}", path.display()))?;
-
-	file.write_all(json.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))?;
+	let file = options.open(path).with_context(|| format!("couldn't create {}", path.display()))?;
+	let mut writer = BufWriter::new(file);
+	serde_json::to_writer_pretty(&mut writer, &out).with_context(|| format!("couldn't write {}", path.display()))?;
+	writer.flush().context("couldn't finish writing JSON")?;
 
 	Ok(())
 }

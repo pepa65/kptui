@@ -22,7 +22,7 @@ const USER_INDEX: usize = 2;
 const PASSWORD_INDEX: usize = 3;
 const URL_INDEX: usize = 4;
 const TOTP_INDEX: usize = 5;
-const NOTES_INDEX: usize = 6;
+use crate::input::edit::{ATTRIBUTES_INDEX, NOTES_INDEX};
 
 /// The Control-R hint. "Show" and "Hide" have the same width, so the help
 /// lines wrap the same either way.
@@ -66,7 +66,7 @@ fn field_help_items(slim_mode: bool, multiline: bool, password: Option<bool>) ->
 /// Hides a password behind the same dots as on the login screen. Every
 /// character becomes as many dots as it is wide, so the cursor and the visible
 /// part of the field editor line up just like with the password itself.
-fn masked(text: &str) -> String {
+pub(super) fn masked(text: &str) -> String {
 	text.graphemes(true).map(|cluster| crate::DOT.repeat(cluster.width())).collect()
 }
 
@@ -190,6 +190,7 @@ fn value_area(inner: Rect, field: usize, row: usize) -> Rect {
 		PASSWORD_INDEX => "Password: ",
 		URL_INDEX => "URL: ",
 		TOTP_INDEX => "TOTP: ",
+		ATTRIBUTES_INDEX => "Attributes: ",
 		_ => "",
 	};
 	let offset = label.width() as u16;
@@ -218,6 +219,7 @@ pub(crate) fn readonly_view<'a>(area: Rect, app: &'a App, field: usize, selectio
 		URL_INDEX => entry.url.as_str(),
 		TOTP_INDEX => app.totp_cache.as_ref()?.code.as_str(),
 		NOTES_INDEX => entry.notes.as_str(),
+		// Only the names show there, the attributes have their own view.
 		_ => return None,
 	};
 	if text.is_empty() {
@@ -293,6 +295,9 @@ pub fn draw_edit(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 }
 
 pub(crate) fn draw_edit_with_terminal_notes(frame: &mut Frame, app: &mut App, terminal_notes: Option<&mut TerminalNotes>) -> Option<EditView> {
+	if app.attributes_open {
+		return super::attributes::draw_attributes(frame, app);
+	}
 	let full_area = frame.area();
 	let entry = app.edit_entry.as_ref()?;
 	let mut edit_view = None;
@@ -368,6 +373,7 @@ pub(crate) fn draw_edit_with_terminal_notes(frame: &mut Frame, app: &mut App, te
 	};
 	let styles = [label_style, editing_style, normal, placeholder];
 	let group_path = crate::groups_page::path(app, entry.group);
+	let attributes = entry.attributes.iter().map(|attribute| attribute.name.as_str()).collect::<Vec<_>>().join(", ");
 	let items = vec![
 		compact_field(selected, NAME_INDEX, "Name", name, vec![], true, styles),
 		compact_field(selected, GROUP_INDEX, "Group", &group_path, vec![], true, styles),
@@ -375,6 +381,7 @@ pub(crate) fn draw_edit_with_terminal_notes(frame: &mut Frame, app: &mut App, te
 		compact_field(selected, PASSWORD_INDEX, "Password", "", vec![], !password_is_set, styles),
 		compact_field(selected, URL_INDEX, "URL", url, vec![], true, styles),
 		compact_field(selected, TOTP_INDEX, "TOTP", "", totp_extra, totp_raw.is_empty(), styles),
+		compact_field(selected, ATTRIBUTES_INDEX, "Attributes", &attributes, vec![], true, styles),
 	];
 	let title = if is_new_entry {
 		"New Entry ".to_string()

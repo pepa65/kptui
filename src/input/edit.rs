@@ -8,20 +8,24 @@ use crate::input::command::preview_entry;
 use crate::input::fieldedit::{EditAction, FieldEditor};
 use std::time::Instant;
 
-const FIELD_COUNT: usize = crate::config::ENTRY_FIELDS.len();
 const GROUP_INDEX: usize = 1;
 const NAME_INDEX: usize = 0;
 const USER_INDEX: usize = 2;
 const PASSWORD_INDEX: usize = 3;
 const URL_INDEX: usize = 4;
 const TOTP_INDEX: usize = 5;
-const NOTES_INDEX: usize = 6;
+pub(crate) const ATTRIBUTES_INDEX: usize = 6;
+pub(crate) const NOTES_INDEX: usize = 7;
 
 fn is_reveal_key(key: &KeyEvent) -> bool {
 	matches!(key.code, KeyCode::Char('r' | 'R')) && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
 pub fn handle_edit_input(app: &mut App, key: KeyEvent) {
+	if app.attributes_open {
+		crate::input::attributes::handle_attributes_input(app, key);
+		return;
+	}
 	if app.editing_field {
 		// Control-R shows or hides the password while editing it, too.
 		if is_reveal_key(&key) && app.edit_state.selected() == Some(PASSWORD_INDEX) {
@@ -92,14 +96,13 @@ fn copy_selected_field(app: &mut App) {
 }
 
 fn move_selection(app: &mut App, delta: i32) {
-	let current = app.edit_state.selected();
-	let next = if let Some(current) = current {
-		(1..=FIELD_COUNT)
-			.map(|step| (current as i32 + delta * step as i32).rem_euclid(FIELD_COUNT as i32) as usize)
-			.find(|&field| app.entry_field_visible(field))
-	} else {
-		app.visible_entry_fields().next()
-	};
+	let fields: Vec<_> = app.visible_entry_fields().collect();
+	let next = app
+		.edit_state
+		.selected()
+		.and_then(|selected| fields.iter().position(|&field| field == selected))
+		.map_or(0, |row| (row as i32 + delta).rem_euclid(fields.len() as i32) as usize);
+	let next = fields.get(next).copied();
 	app.edit_state.select(next);
 }
 
@@ -133,6 +136,11 @@ fn start_editing_field(app: &mut App) {
 
 		TOTP_INDEX => {
 			app.field_editor = Some(FieldEditor::with_text(totp_edit_value(&entry.totp)));
+		}
+
+		ATTRIBUTES_INDEX => {
+			crate::input::attributes::open(app);
+			return;
 		}
 
 		NOTES_INDEX => {
@@ -230,6 +238,7 @@ fn has_unsaved_changes(app: &App) -> bool {
 		|| entry.url != original.url
 		|| entry.totp != original.totp
 		|| entry.notes != original.notes
+		|| entry.attributes != original.attributes
 		|| entry.group != original.group
 }
 
@@ -261,6 +270,7 @@ fn request_save(app: &mut App) {
 }
 
 fn reset_edit_state(app: &mut App) {
+	crate::input::attributes::close(app);
 	app.edit_entry = None;
 	app.edit_original = None;
 	app.edit_target = None;
