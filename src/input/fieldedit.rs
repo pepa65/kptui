@@ -59,7 +59,7 @@ impl Default for FieldEditor {
 
 impl FieldEditor {
 	/// Creates a single-line editor containing `text`, with the cursor at
-	/// the beginning of the field.
+	/// the end of the field.
 	pub fn with_text(text: impl Into<String>) -> Self {
 		Self::with_mode(text, FieldMode::SingleLine)
 	}
@@ -73,7 +73,8 @@ impl FieldEditor {
 	/// Creates an editor with an explicitly selected mode.
 	pub fn with_mode(text: impl Into<String>, mode: FieldMode) -> Self {
 		let text = text.into();
-		Self { text: Zeroizing::new(text.into_bytes()), cursor: 0, anchor: None, preferred_column: None, mode }
+		let cursor = if mode == FieldMode::SingleLine { text.len() } else { 0 };
+		Self { text: Zeroizing::new(text.into_bytes()), cursor, anchor: None, preferred_column: None, mode }
 	}
 
 	fn as_str(&self) -> &str {
@@ -529,8 +530,16 @@ mod tests {
 	}
 
 	#[test]
-	fn starts_cursor_at_beginning() {
-		let editor = FieldEditor::with_text("abc");
+	fn single_line_cursor_starts_after_the_value() {
+		let text = "日本abc ";
+		let editor = FieldEditor::with_text(text);
+
+		assert_eq!(editor.cursor(), text.len());
+	}
+
+	#[test]
+	fn multiline_cursor_starts_at_beginning() {
+		let editor = FieldEditor::with_multiline_text("one\ntwo");
 
 		assert_eq!(editor.cursor(), 0);
 	}
@@ -570,6 +579,7 @@ mod tests {
 	#[test]
 	fn delete_deletes_next_character() {
 		let mut editor = FieldEditor::with_text("abc");
+		editor.home();
 
 		editor.delete();
 
@@ -580,6 +590,7 @@ mod tests {
 	#[test]
 	fn home_and_end_cover_entire_single_line_field() {
 		let mut editor = FieldEditor::with_text("one");
+		editor.home();
 
 		editor.end();
 		assert_eq!(editor.cursor(), 3);
@@ -633,8 +644,8 @@ mod tests {
 		let action = editor.handle_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL));
 
 		assert_eq!(action, EditAction::Continue);
-		assert_eq!(editor.text(), "nabc");
-		assert_eq!(editor.cursor(), 1);
+		assert_eq!(editor.text(), "abcn");
+		assert_eq!(editor.cursor(), 4);
 	}
 
 	#[test]
