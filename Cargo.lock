@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "kptui"
-version = "0.50.1"
+version = "0.51.0"
 dependencies = [
  "anyhow",
  "cairo-sys-rs",
