@@ -1082,9 +1082,9 @@ dependencies = [
 
 [[package]]
 name = "kplib"
-version = "0.30.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4da97e1dd390156ada6344f7f480ec2446ee48c0a7329ef0f387227bb8d0dfc8"
+checksum = "83c48a2389f9e36a9148e36555ecee66e6661a7a1ceca356f3441a15d5d0e8ae"
 dependencies = [
  "aes",
  "argon2",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "kptui"
-version = "0.52.0"
+version = "0.52.1"
 dependencies = [
  "anyhow",
  "cairo-sys-rs",
