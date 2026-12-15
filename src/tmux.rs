@@ -118,6 +118,16 @@ pub struct TmuxBuffer {
 }
 
 impl TmuxBuffer {
+	pub(crate) fn copy_status(&mut self, label: &str, value: &str, clear_after: Duration) -> String {
+		if value.is_empty() {
+			return format!("{label} is empty, nothing copied");
+		}
+		match self.copy(value, clear_after) {
+			Ok(()) => format!("{label} copied to tmux; expires in {}s", clear_after.as_secs()),
+			Err(error) => format!("{label} not copied: {error:#}"),
+		}
+	}
+
 	pub fn copy(&mut self, value: &str, clear_after: Duration) -> anyhow::Result<()> {
 		ensure!((1..=MAX_CLEAR_SECONDS).contains(&clear_after.as_secs()), "Clear-tmux delay must be 1–86400 seconds");
 		self.clear()?;
@@ -206,6 +216,16 @@ mod tests {
 		assert!(app.status.as_deref().unwrap().contains("copied to tmux"));
 		let name = app.tmux_buffer.buffer.as_ref().unwrap().name.clone();
 		assert_eq!(server.run(&["show-buffer", "-b", &name], None, true).unwrap(), b"KPTUI_TEST_HIDDEN_PASSWORD");
+		app.edit_entry.as_mut().unwrap().attributes.push(crate::db::Attribute {
+			name: "Recovery codes".into(),
+			value: "fake-code-one\nfake-code-two".into(),
+			protected: true,
+		});
+		crate::input::attributes::open(&mut app);
+		crate::app::handle_key(&mut app, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+		assert!(app.status.as_deref().unwrap().contains("copied to tmux"));
+		let name = app.tmux_buffer.buffer.as_ref().unwrap().name.clone();
+		assert_eq!(server.run(&["show-buffer", "-b", &name], None, true).unwrap(), b"fake-code-one\nfake-code-two");
 		app.screen = crate::app::Screen::Settings;
 		app.settings_state.select(Some(crate::input::settings::TMUX_CLEAR_ROW));
 		app.field_editor = Some(crate::input::fieldedit::FieldEditor::with_text("0"));

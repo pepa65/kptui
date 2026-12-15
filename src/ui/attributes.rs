@@ -19,20 +19,18 @@ fn shown(text: &str, hide: bool) -> Cow<'_, str> {
 	if hide { Cow::Owned(super::edit::masked(text)) } else { Cow::Borrowed(text) }
 }
 
-fn help_items(slim_mode: bool, edit: Option<AttributeEdit>, protected: bool) -> Vec<&'static str> {
+fn help_items(slim_mode: bool, edit: Option<AttributeEdit>, protected: bool, tmux_copy: bool) -> Vec<&'static str> {
 	match (edit, slim_mode) {
 		(Some(AttributeEdit::Name(_)), true) => vec!["[Enter]", "[Esc]"],
 		(Some(AttributeEdit::Name(_)), false) => vec!["[Enter] Save name", "[Esc] Cancel"],
 		(Some(AttributeEdit::Value(_)), true) => vec!["[^s]", "[Esc]"],
 		(Some(AttributeEdit::Value(_)), false) => vec!["[^s] Save value", "[Esc] Cancel"],
-		(None, _) => vec![
-			"[Enter] Edit",
-			"[n] New",
-			"[r] Rename",
-			"[d] Delete",
-			if protected { "[p] Unprotect" } else { "[p] Protect" },
-			"[Esc] Back",
-		],
+		(None, _) => {
+			let mut items = vec!["[Enter] Edit", "[n] New", "[r] Rename", "[d] Delete", if protected { "[p] Unprotect" } else { "[p] Protect" }];
+			items.extend(tmux_copy.then_some(if slim_mode { "[^c]" } else { "[^c] Copy" }));
+			items.push("[Esc] Back");
+			items
+		}
 	}
 }
 
@@ -48,7 +46,7 @@ pub fn draw_attributes(frame: &mut Frame, app: &mut App) -> Option<EditView> {
 
 	let selected = app.attribute_state.selected().and_then(|index| entry.attributes.get(index));
 	let protected = selected.is_some_and(|attribute| attribute.protected);
-	let help_lines = wrap_help_items(&help_items(app.slim_mode, app.attribute_edit, protected), area.width);
+	let help_lines = wrap_help_items(&help_items(app.slim_mode, app.attribute_edit, protected, selected.is_some() && app.tmux_copy()), area.width);
 	let help_height = u16::try_from(help_lines.len()).unwrap_or(u16::MAX);
 	let [body, help_area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(help_height)]).areas(area);
 	let name = if entry.name.is_empty() { "New Entry" } else { entry.name.as_str() };
@@ -173,8 +171,8 @@ mod tests {
 
 	#[test]
 	fn value_save_is_available_only_in_the_editor() {
-		assert!(help_items(false, Some(AttributeEdit::Value(0)), true).contains(&"[^s] Save value"));
-		assert!(!help_items(false, None, true).iter().any(|item| item.starts_with("[^s]")));
-		assert!(help_items(false, None, true).contains(&"[p] Unprotect"));
+		assert!(help_items(false, Some(AttributeEdit::Value(0)), true, false).contains(&"[^s] Save value"));
+		assert!(!help_items(false, None, true, false).iter().any(|item| item.starts_with("[^s]")));
+		assert!(help_items(false, None, true, false).contains(&"[p] Unprotect"));
 	}
 }

@@ -63,6 +63,13 @@ pub fn handle_attributes_input(app: &mut App, key: KeyEvent) {
 
 	app.status = None;
 	let code = crate::input::normalize_shortcut(key.code);
+	if code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) && app.tmux_copy() {
+		if let (Some(index), Some(entry)) = (selected(app), app.edit_entry.as_ref()) {
+			let attribute = &entry.attributes[index];
+			app.status = Some(app.tmux_buffer.copy_status("Attribute", &attribute.value, app.config.clear_tmux));
+		}
+		return;
+	}
 	if key.modifiers.contains(KeyModifiers::CONTROL) && !matches!(code, KeyCode::Char('n' | 'r' | 'd')) {
 		return;
 	}

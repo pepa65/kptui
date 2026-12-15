@@ -85,14 +85,7 @@ fn copy_selected_field(app: &mut App) {
 		NOTES_INDEX => ("Notes", entry.notes.as_str()),
 		_ => return,
 	};
-	app.status = Some(if value.is_empty() {
-		format!("{label} is empty, nothing copied")
-	} else {
-		match app.tmux_buffer.copy(value, app.config.clear_tmux) {
-			Ok(()) => format!("{label} copied to tmux; expires in {}s", app.config.clear_tmux.as_secs()),
-			Err(error) => format!("{label} not copied: {error:#}"),
-		}
-	});
+	app.status = Some(app.tmux_buffer.copy_status(label, value, app.config.clear_tmux));
 }
 
 fn move_selection(app: &mut App, delta: i32) {
