@@ -38,7 +38,7 @@ fn wrap_line(line: &str, base: usize, width: usize, word_wrap: bool, out: &mut V
 		let w = cluster.width();
 
 		if col > 0 && col + w > width {
-			// Prefer breaking after the last whitespace; otherwise cut the word here.
+			// Prefer breaking after the last whitespace, otherwise cut the word here.
 			let cut = last_break.filter(|&b| b > start).unwrap_or(i);
 			out.push(base + start..base + cut);
 			start = cut;

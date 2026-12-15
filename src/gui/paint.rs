@@ -116,9 +116,8 @@ impl Canvas {
 					glyphs,
 					pango::PANGO_SHAPE_ROUND_POSITIONS,
 				);
-				// Pango rounds advances for the scaled font; the UI grid stays
-				// CELL_WIDTH units wide. Keep simple ASCII runs on that grid
-				// so style boundaries do not introduce apparent extra spaces.
+				// Pango rounds advances for the scaled font, the UI grid stays CELL_WIDTH units wide.
+				// Keep simple ASCII runs on that grid so style boundaries do not introduce apparent extra spaces.
 				// Leave complex-script shaping and multi-character glyphs intact.
 				let bytes = std::slice::from_raw_parts(text.add(item.offset as usize).cast::<u8>(), item.length as usize);
 				if item.length > 0 && bytes.iter().all(|byte| (b' '..=b'~').contains(byte)) && (*glyphs).num_glyphs == item.length {

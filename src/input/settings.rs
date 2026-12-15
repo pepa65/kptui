@@ -45,7 +45,7 @@ pub(crate) fn setting_key(row: usize) -> Option<&'static str> {
 fn save_setting(app: &mut App, key: &str) {
 	app.status = Some(if app.config.is_recovering() {
 		match crate::config::repair_config_field(&mut app.config, key) {
-			Ok(Some(_)) => "Configuration repaired and saved; original backed up".to_string(),
+			Ok(Some(_)) => "Configuration repaired & saved, original backed up".to_string(),
 			Ok(None) => app.config.recovery_message().unwrap(),
 			Err(error) => format!("Not saved: {error:#}"),
 		}
@@ -541,7 +541,7 @@ fn commit_field(app: &mut App) {
 				&& let Err(error) = app.tmux_buffer.clear()
 			{
 				let saved = save_config(&app.config);
-				app.status = Some(format!("tmux copying disabled; cleanup failed: {error:#}{}", if saved.is_ok() { "" } else { "; config not saved" }));
+				app.status = Some(format!("tmux copying disabled, cleanup failed: {error:#}{}", if saved.is_ok() { "" } else { ", config not saved" }));
 				return;
 			}
 		}

@@ -89,8 +89,8 @@ impl Server {
 		if self.run(&["delete-buffer", "-b", name], None, false).is_ok() {
 			return Ok(());
 		}
-		// Expiry or paste-and-delete may have removed it already. This
-		// checks only metadata; never read a secret back from tmux.
+		// Expiry or paste-and-delete may have removed it already.
+		// Only check metadata, never read a secret back from tmux.
 		let names = self.run(&["list-buffers", "-F", "#{buffer_name}"], None, true)?;
 		ensure!(!String::from_utf8_lossy(&names).lines().any(|found| found == name), "couldn't delete tmux buffer {name}");
 		Ok(())
@@ -123,7 +123,7 @@ impl TmuxBuffer {
 			return format!("{label} is empty, nothing copied");
 		}
 		match self.copy(value, clear_after) {
-			Ok(()) => format!("{label} copied to tmux; expires in {}s", clear_after.as_secs()),
+			Ok(()) => format!("Copied to tmux, expires in {}s", clear_after.as_secs()),
 			Err(error) => format!("{label} not copied: {error:#}"),
 		}
 	}
@@ -166,7 +166,7 @@ impl TmuxBuffer {
 		if let Err(error) = result {
 			return match self.clear() {
 				Ok(()) => Err(error),
-				Err(cleanup) => Err(error.context(format!("cleanup also failed: {cleanup:#}; buffer {name} may remain"))),
+				Err(cleanup) => Err(error.context(format!("cleanup also failed: {cleanup:#}. buffer {name} may remain"))),
 			};
 		}
 		Ok(())

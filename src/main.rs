@@ -84,7 +84,7 @@ fn read_stdin() -> io::Result<Zeroizing<String>> {
 
 	std::str::from_utf8(&bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "password is not valid UTF-8"))?;
 
-	// Moves the buffer into the String without copying; Zeroizing then owns it.
+	// Move the buffer into the String without copying, zeroizing then owns it.
 	let string = String::from_utf8(std::mem::take(&mut *bytes)).expect("UTF-8 validated above");
 	Ok(Zeroizing::new(string))
 }

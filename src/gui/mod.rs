@@ -40,7 +40,7 @@ pub fn run(readme: bool) -> anyhow::Result<()> {
 	match std::env::var("KPGUI_BACKEND").as_deref() {
 		Ok("x11") => x11::run(readme),
 		Ok("wayland") => wayland::run(readme),
-		Ok(other) => anyhow::bail!("unknown KPGUI_BACKEND {other:?}; use x11 or wayland"),
+		Ok(other) => anyhow::bail!("unknown KPGUI_BACKEND '{other:?}', use 'x11' or 'wayland'"),
 		Err(std::env::VarError::NotPresent)
 			if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) =>
 		{

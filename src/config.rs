@@ -301,7 +301,7 @@ impl Config {
 			if recovery.invalid.is_empty() {
 				"Configuration corrected but not saved. Reconfirm a setting to retry, or Esc to quit.".to_string()
 			} else {
-				format!("Invalid: {}. Saves blocked until corrected; Esc quits.", recovery.invalid.join(", "))
+				format!("Invalid: {}. Save blocked until fixed, Esc quits.", recovery.invalid.join(", "))
 			}
 		})
 	}
@@ -351,7 +351,7 @@ pub fn repair_config_field(config: &mut Config, key: &str) -> anyhow::Result<Opt
 	let path = config_path();
 	anyhow::ensure!(
 		fs::read_to_string(&path)? == *recovery.original,
-		"configuration changed externally; quit and reopen to avoid overwriting it"
+		"configuration changed externally, quit and reopen to avoid overwriting"
 	);
 	let mut backup = path.as_os_str().to_os_string();
 	backup.push(format!(
