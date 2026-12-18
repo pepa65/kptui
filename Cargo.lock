@@ -978,9 +978,9 @@ dependencies = [
 
 [[package]]
 name = "indoc"
-version = "2.0.8"
+version = "2.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a37b2691796cffeb8a8cd305ac66e65841559f147f4e63231d0eafa4db5384d1"
+checksum = "76e7217d10630ccd0e2f599fb4093264334839c620648a103ac60b863438b05d"
 dependencies = [
  "rustversion",
 ]
@@ -1082,9 +1082,9 @@ dependencies = [
 
 [[package]]
 name = "kplib"
-version = "0.31.0"
+version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83c48a2389f9e36a9148e36555ecee66e6661a7a1ceca356f3441a15d5d0e8ae"
+checksum = "77979d786433c0678ebd582290c0028a20a5ddd43fee3d6d47ce31d2da0e0bfc"
 dependencies = [
  "aes",
  "argon2",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "kptui"
-version = "0.52.2"
+version = "0.52.3"
 dependencies = [
  "anyhow",
  "cairo-sys-rs",
@@ -2514,9 +2514,9 @@ dependencies = [
 
 [[package]]
 name = "version-compare"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03c2856837ef78f57382f06b2b8563a2f512f7185d732608fd9176cb3b8edf0e"
+checksum = "0d4a1f349e2ec5ca1ec3dcaa1baae4dac542a45b9d7ea1778f88ab1ed96e48c9"
 
 [[package]]
 name = "version_check"
