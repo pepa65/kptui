@@ -87,9 +87,9 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "base32"
-version = "0.5.1"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "022dfe9eb35f19ebbcb51e0b40a5ab759f46ad60cadf7297e0bd085afb50e076"
+checksum = "54ba7e3f7e6b28ab7c850f6f890ecc78e3eb61e8a637a3b9665b9ede37b293e6"
 
 [[package]]
 name = "base64"
@@ -1090,9 +1090,9 @@ dependencies = [
 
 [[package]]
 name = "kplib"
-version = "0.31.1"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77979d786433c0678ebd582290c0028a20a5ddd43fee3d6d47ce31d2da0e0bfc"
+checksum = "62fdb9c49b0b66bd0fd4dcb0169018a3bca6bed645bf78aad1a91b5a2fe54405"
 dependencies = [
  "aes",
  "argon2",
@@ -1110,7 +1110,7 @@ dependencies = [
  "hybrid-array",
  "indexmap",
  "jiff",
- "quick-xml 0.42.0",
+ "quick-xml 0.43.0",
  "salsa20",
  "secrecy",
  "serde",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "kptui"
-version = "0.52.6"
+version = "0.52.7"
 dependencies = [
  "anyhow",
  "cairo-sys-rs",
@@ -1668,9 +1668,9 @@ dependencies = [
 
 [[package]]
 name = "quick-xml"
-version = "0.42.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
  "serde",
